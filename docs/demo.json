@@ -1,0 +1,6 @@
+[
+  {"t": 1.0, "type": "type", "text": "hunter2", "every": 0.11},
+  {"t": 2.0, "type": "key", "name": "Enter"},
+  {"t": 3.6, "type": "type", "text": "lychgate", "every": 0.11},
+  {"t": 4.7, "type": "key", "name": "Enter"}
+]

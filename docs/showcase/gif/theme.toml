@@ -1,0 +1,20 @@
+#:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+# A GIF of your own.
+version = 1
+name = "Your GIF"
+
+[ui]
+background = "#0c0804"
+text = "#fff4e0"
+muted = "#fff4e0a0"
+accent = "#f0a050"
+panel = "#0c0804e0"
+error = "#e0503c"
+
+[effects]
+fail = "flash"
+success = "fade"
+
+[[layer]]
+type = "image"
+source = "ducks.gif"

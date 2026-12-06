@@ -1,0 +1,27 @@
+#:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+# A picture of your own as colour ASCII, over a dim copy of it.
+version = 1
+name = "Your picture, as ASCII"
+
+[ui]
+background = "#0c0804"
+text = "#fff4e0"
+muted = "#fff4e0a0"
+accent = "#f0a050"
+panel = "#0c0804e0"
+error = "#e0503c"
+
+[effects]
+fail = "flash"
+success = "fade"
+
+[[layer]]
+type = "image"
+source = "wallpaper.jpg"
+opacity = 0.3
+
+[[layer]]
+type = "ascii"
+source = "wallpaper.jpg"
+charset = "  .:-=+*#"
+cell = 10

@@ -1,0 +1,28 @@
+#:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+# A GIF of your own as moving colour ASCII, over a dim copy of it.
+version = 1
+name = "Your GIF, as ASCII"
+
+[ui]
+background = "#0c0804"
+text = "#fff4e0"
+muted = "#fff4e0a0"
+accent = "#f0a050"
+panel = "#0c0804e0"
+error = "#e0503c"
+
+[effects]
+fail = "flash"
+success = "fade"
+
+[[layer]]
+type = "image"
+source = "ducks.gif"
+opacity = 0.45
+
+[[layer]]
+type = "ascii"
+source = "ducks.gif"
+charset = "  ..::=+"
+cell = 12
+edges = true
