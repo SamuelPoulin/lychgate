@@ -1,6 +1,5 @@
 #:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
-# A hagstone: look through the hole and see the other side. Typing feeds it; a wrong password
-# shakes it red; the right one falls in.
+# A hagstone: look through the hole and see the other side. The right password falls in.
 version = 1
 name = "Hagstone"
 

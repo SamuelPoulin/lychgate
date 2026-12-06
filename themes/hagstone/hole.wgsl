@@ -19,12 +19,12 @@ fn rotate(p: vec2<f32>, a: f32) -> vec2<f32> {
 }
 
 // What the disk gives off where a ray crosses it at `hit`, heading `dir`: rgb, and opacity.
-fn disk(hit: vec3<f32>, dir: vec3<f32>, t: f32, feed: f32) -> vec4<f32> {
+fn disk(hit: vec3<f32>, dir: vec3<f32>, t: f32) -> vec4<f32> {
     let r = length(hit.xz);
     if r < DISK_IN || r > DISK_OUT { return vec4<f32>(0.0); }
 
     // Keplerian: the inner disk turns faster, shearing the gas into streaks.
-    let spin = t * 0.9 * pow(r, -1.5) * (1.0 + feed);
+    let spin = t * 0.9 * pow(r, -1.5);
     let q = rotate(hit.xz, spin);
     let gas = lg_fbm(q * 0.9 + vec2<f32>(r * 1.7, 0.0)) * (0.6 + 0.6 * lg_noise(vec2<f32>(r * 5.0, 3.0)));
     let edges = smoothstep(DISK_IN, DISK_IN + 0.4, r) * smoothstep(DISK_OUT, DISK_IN + 3.0, r);
@@ -34,7 +34,7 @@ fn disk(hit: vec3<f32>, dir: vec3<f32>, t: f32, feed: f32) -> vec4<f32> {
     let v = sqrt(0.5 / (r - 1.0));
     let along = dot(normalize(vec3<f32>(-hit.z, 0.0, hit.x)), dir);
     let g = sqrt(1.0 - v * v) / (1.0 + v * along) * sqrt(1.0 - 1.0 / r);
-    let heat = pow(DISK_IN / r, 1.2) * (0.3 + 0.7 * g * g) * (1.0 + feed);
+    let heat = pow(DISK_IN / r, 1.2) * (0.3 + 0.7 * g * g);
     return vec4<f32>(ember(heat * (0.6 + gas)) * (0.8 + 1.5 * heat), density);
 }
 
@@ -50,15 +50,14 @@ fn stars(dir: vec3<f32>) -> vec3<f32> {
 fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     let t = lg.time;
     let s = min(lg.screen.z, lg.screen.w);
-    let fall = lg.success;
     // Centered a little high, so the disk passes between the clock and the form.
     var view = (px - lg.screen.xy - lg.screen.zw * vec2<f32>(0.5, 0.47)) / s;
     view.y = -view.y;
-    // A wrong password shakes spacetime.
-    view += (vec2<f32>(lg_noise(vec2<f32>(t * 40.0, 1.0)), lg_noise(vec2<f32>(t * 40.0, 9.0))) - 0.5) * 0.05 * lg.fail;
 
-    // Just above the disk, drifting a little; a success falls in.
-    let distance = mix(22.0, 1.05, pow(fall, 0.7));
+    // Just above the disk, drifting a little. A success falls in, gathering speed until the
+    // horizon closes over everything.
+    let fall = pow(lg.success, 4.0);
+    let distance = 22.0 * pow(3.0 / 22.0, fall);
     let tilt = 0.1 + 0.02 * sin(t * 0.11);
     let eye = vec3<f32>(0.0, sin(tilt), -cos(tilt)) * distance;
     let forward = normalize(-eye);
@@ -70,7 +69,6 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     // Light bends as if pulled by 1.5 h² / r⁵, which traces exactly Schwarzschild's null orbits.
     let h = cross(pos, vel);
     let h2 = dot(h, h);
-    let feed = 0.35 * lg.typing + 0.04 * min(lg.chars, 16.0);
 
     var color = vec3<f32>(0.0);
     var cover = 0.0;
@@ -85,7 +83,7 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
         pos += vel * step;
         if before.y * pos.y < 0.0 {
             let hit = mix(before, pos, before.y / (before.y - pos.y));
-            let d = disk(hit, normalize(vel), t, feed);
+            let d = disk(hit, normalize(vel), t);
             color += (1.0 - cover) * d.rgb * d.a;
             cover += (1.0 - cover) * d.a;
             if cover > 0.98 { break; }
@@ -93,7 +91,8 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     }
     if escaped { color += (1.0 - cover) * stars(normalize(vel)); }
 
+    // A wrong password cools the disk to the error color for a moment.
     let hurt = dot(color, vec3<f32>(0.3, 0.5, 0.2));
-    color = mix(color, lg.error.rgb * hurt * 3.0, lg.fail);
-    return vec4<f32>((1.0 - exp(-color * 1.4)) * (1.0 - smoothstep(0.65, 1.0, fall)), 1.0);
+    color = mix(color, lg.error.rgb * hurt * 2.0, lg.fail * 0.7);
+    return vec4<f32>(1.0 - exp(-color * 1.4), 1.0);
 }

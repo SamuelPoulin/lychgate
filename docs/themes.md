@@ -21,7 +21,7 @@ Your own go in `/etc/lychgate/themes`. `lychgate new <dir>` starts one.
 
 ## Hollowmoon
 
-Hagstone, faked for lighter GPUs.
+A black hole in big blocks of color, after ly's. Light on the GPU.
 
 ![Hollowmoon](gallery/hollowmoon.webp)
 

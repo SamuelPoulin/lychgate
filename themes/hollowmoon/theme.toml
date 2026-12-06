@@ -1,27 +1,20 @@
 #:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
-# Hagstone without the ray tracing, for lighter GPUs. Typing feeds it; a wrong password shakes
-# it red; the right one falls in.
+# A black hole in big blocks of color, light on the GPU.
 version = 1
 name = "Hollowmoon"
 
 [ui]
-background = "#000000"
-text = "#eadfcc"
-muted = "#eadfcc66"
-accent = "#e8a050"
-panel = "#000000c0"
-error = "#d23c28"
+background = "#170f14"
+text = "#f2e8dc"
+muted = "#f2e8dc70"
+accent = "#f0a8d0"
+panel = "#170f14e0"
+error = "#e0506a"
 
 [effects]
-fail = "none"
-success = "none"
+fail = "flash"
+success = "fade"
 
 [[layer]]
 type = "shader"
 file = "hole.wgsl"
-
-[[layer]]
-type = "ascii"
-charset = " .,:;i1tfLCG08@"
-cell = 9
-under = 0.45
