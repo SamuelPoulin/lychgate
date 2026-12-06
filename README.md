@@ -1,16 +1,24 @@
 # Lychgate
 
-A Wayland login screen for [greetd](https://sr.ht/~kennylevinsen/greetd/) and [cage](https://github.com/cage-kiosk/cage), themed with shaders, images, GIFs, and live ASCII. In the spirit of [ly](https://codeberg.org/fairyglade/ly), drawn with [Rune](https://github.com/anomalyco/rune).
+A small gate before your desktop.
+
+Greeter for [greetd](https://sr.ht/~kennylevinsen/greetd/), running in [cage](https://github.com/cage-kiosk/cage). Themes are shaders, pictures, GIFs, or ASCII. Drawn with [Rune](https://github.com/anomalyco/rune), inspired by [ly](https://codeberg.org/fairyglade/ly).
 
 ![Candlewake](docs/gallery/candlewake.webp)
 
 ```sh
-cargo run                         # try it locally (dev password: lychgate)
+cargo run                       # preview, password: lychgate
 scripts/install.sh
-sudo systemctl enable greetd      # disable your current display manager first
+sudo systemctl enable greetd    # after disabling your current display manager
 ```
 
-Switch themes with `theme = "candlewake"` in `/etc/lychgate/config.toml`. Put your own in `/etc/lychgate/themes` (`lychgate new <dir>` to start one, `lychgate check <dir>` to test it).
+Pick a theme in `/etc/lychgate/config.toml`:
+
+```toml
+theme = "candlewake"
+```
+
+Your own go in `/etc/lychgate/themes`. `lychgate new <dir>` starts one, `lychgate check <dir>` tests it.
 
 ## Themes
 
@@ -21,9 +29,9 @@ Switch themes with `theme = "candlewake"` in `/etc/lychgate/config.toml`. Put yo
 </tr>
 </table>
 
-## Your own picture or GIF
+## Pictures and GIFs
 
-As it is, under a shader, or as ASCII ([examples](docs/showcase)).
+As is, under a shader, or as ASCII. [Examples](docs/showcase).
 
 <table>
 <tr>
