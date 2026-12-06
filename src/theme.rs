@@ -1,4 +1,4 @@
-//! Themes: a folder with `theme.toml` and the files it names. The format is in `docs/themes.md`.
+//! Themes: a folder with `theme.toml` and the files it names. Schema: `docs/theme.schema.json`.
 
 use std::path::{Path, PathBuf};
 

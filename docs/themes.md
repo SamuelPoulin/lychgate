@@ -1,32 +1,35 @@
 # Themes
 
-A theme is a folder with a `theme.toml`. The [bundled themes](../themes) are the examples to start from.
-
-```sh
-lychgate new themes/mine
-lychgate check themes/mine
-lychgate --theme themes/mine --snap out.png --scene typing   # also: fail, success, locks
-```
-
-Layers stack bottom to top, each a `type`:
-
 ```toml
-version = 1
-name = "Mine"
-
-[[layer]]
-type = "image"         # a png, jpg or gif
-source = "wallpaper.jpg"
-
-[[layer]]
-type = "shader"        # your WGSL; `source` is optional, read with src(uv)
-file = "steam.wgsl"
-
-[[layer]]
-type = "ascii"         # a picture, or without `source` the layers below, as characters
-cell = 11
+# /etc/lychgate/config.toml
+theme = "candlewake"
 ```
 
-`[ui]` sets the form's colors and `[effects]` what plays on a wrong or right password. Every field is in [theme.schema.json](theme.schema.json).
+Your own go in `/etc/lychgate/themes`. `lychgate new <dir>` starts one.
 
-A shader defines `fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32>` and reads the login state from `lg`: `time`, `typing`, `fail`, `success`, `chars`, the password `field`, the form's `screen`, the theme's colors and more, listed in [prelude.wgsl](../src/shaders/prelude.wgsl) with the helpers `below`, `src`, `lg_noise` and `lg_fbm`.
+## Candlewake
+
+![Candlewake](gallery/candlewake.webp)
+
+## Rushlight
+
+![Rushlight](gallery/rushlight.webp)
+
+## Plain
+
+![Plain](gallery/plain.webp)
+
+## Pictures and GIFs
+
+<table>
+<tr>
+<td width="50%"><b>Picture + shader</b><br><img src="gallery/picture.webp" alt="Picture with shader"></td>
+<td width="50%"><b>GIF</b><br><img src="gallery/gif.webp" alt="GIF"></td>
+</tr>
+<tr>
+<td width="50%"><b>Picture as ASCII</b><br><img src="gallery/picture-ascii.webp" alt="Picture as ASCII"></td>
+<td width="50%"><b>GIF as ASCII</b><br><img src="gallery/gif-ascii.webp" alt="GIF as ASCII"></td>
+</tr>
+</table>
+
+<sub>Stills from Studio Ghibli's <i>Spirited Away</i>, for illustration only.</sub>

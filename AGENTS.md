@@ -1,15 +1,19 @@
 # Agents
 
-What it is: `README.md`. Theme format: `docs/themes.md`.
+Overview and install: `README.md`.
 
-Layout: the library (`src/lib.rs`) holds everything testable, with `login.rs` the login screen as a state machine; `src/app` draws it with Rune. Without `GREETD_SOCK` it uses a dev login. Install: `docs/install.md`.
+## Layout
+
+- `src/lib.rs`: testable core (`login.rs` state machine, `config.rs` for `/etc/lychgate/config.toml`, `theme.rs`, `layers.rs`, `uniforms.rs`). Without `GREETD_SOCK`, it uses a dev login (`lychgate`).
+- `src/app/`: Rune UI and wgpu backdrop renderer.
+- Themes: `themes/` (bundled) and `docs/showcase/` (examples). Schema: `docs/theme.schema.json`. Shader API: `src/shaders/prelude.wgsl`.
 
 ## Commands
 
-- `cargo test`: also guards the theme fallback, the schema in `docs/`, every bundled theme, every effect, and that the uniform structs match their WGSL.
-- `cargo fmt` and `cargo clippy --all-targets -- -D warnings`: CI checks both.
-- Look at what you changed: `cargo run -- --snap out.png --scene fail --at 0.2 --size 1280x800` (scenes: `typing`, `fail`, `success`, `locks`).
-- After visual changes, re-render the gallery: `scripts/previews.sh` (animated WebPs in `docs/gallery`, shown by `themes/README.md`).
+- `cargo test`: checks theme fallback, `docs/theme.schema.json`, bundled and showcase themes, effects, and WGSL uniform layouts.
+- `cargo fmt` and `cargo clippy --all-targets -- -D warnings`: checked in CI.
+- Themes: `lychgate new <dir>`, `lychgate check <dir>`, and snapshots via `cargo run -- --theme <dir> --snap out.png --scene fail --at 0.2 --size 1280x800` (scenes: `typing`, `fail`, `success`, `locks`).
+- Re-render gallery WebPs after visual changes: `scripts/previews.sh` (writes `docs/gallery/*.webp`, shown in `README.md` and `docs/themes.md`).
 
 ## Notes
 

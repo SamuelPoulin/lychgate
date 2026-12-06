@@ -1,14 +1,13 @@
 # Lychgate
 
-A login screen for Wayland you conjure from shaders, images and live ASCII. In the spirit of [ly](https://codeberg.org/fairyglade/ly), drawn on the GPU with [Rune](https://github.com/anomalyco/rune).
+A small gate before your desktop.
 
-![Lychgate](docs/gallery/candlewake.webp)
+Greeter for [greetd](https://sr.ht/~kennylevinsen/greetd/), drawn with [Rune](https://github.com/anomalyco/rune) and inspired by [ly](https://codeberg.org/fairyglade/ly). [Themes](docs/themes.md) are shaders, pictures, GIFs, or ASCII.
+
+![Candlewake](docs/gallery/candlewake.webp)
 
 ```sh
-cargo run                       # dev password: lychgate
-cargo run -- --theme rushlight
+cargo run                       # password: lychgate
+scripts/install.sh
+sudo systemctl enable greetd
 ```
-
-Three themes to pick from, or your own picture or GIF, as it is or as ASCII: [see them all](themes).
-
-[Themes](themes) · [Install](docs/install.md) · [Make your own](docs/themes.md)
