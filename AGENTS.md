@@ -13,7 +13,7 @@ Overview and install: `README.md`.
 - `cargo test`: checks theme fallback, `docs/theme.schema.json`, bundled and showcase themes, effects, and WGSL uniform layouts.
 - `cargo fmt` and `cargo clippy --all-targets -- -D warnings`: checked in CI.
 - Themes: `lychgate new <dir>`, `lychgate check <dir>`, and snapshots via `cargo run -- --theme <dir> --snap out.png --scene fail --at 0.2 --size 1280x800` (scenes: `typing`, `fail`, `success`, `locks`).
-- Re-render gallery WebPs after visual changes: `scripts/previews.sh` (writes `docs/gallery/*.webp`, shown in `README.md`).
+- Re-render gallery WebPs after visual changes: `scripts/previews.sh` (writes `docs/gallery/*.webp`, shown in `README.md` and `docs/themes.md`).
 
 ## Notes
 
