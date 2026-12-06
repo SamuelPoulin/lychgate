@@ -9,7 +9,7 @@ Layout: the library (`src/lib.rs`) holds everything testable, with `login.rs` th
 - `cargo test`: also guards the theme fallback, the schema in `docs/`, every bundled theme, every effect, and that the uniform structs match their WGSL.
 - `cargo fmt` and `cargo clippy --all-targets -- -D warnings`: CI checks both.
 - Look at what you changed: `cargo run -- --snap out.png --scene fail --at 0.2 --size 1280x800` (scenes: `typing`, `fail`, `success`, `locks`).
-- After visual changes, re-render the gallery: `scripts/previews.sh` (stills and videos in `docs/gallery`, shown by `themes/README.md`).
+- After visual changes, re-render the gallery: `scripts/previews.sh` (animated WebPs in `docs/gallery`, shown by `themes/README.md`).
 
 ## Notes
 

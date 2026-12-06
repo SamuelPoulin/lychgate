@@ -2,7 +2,7 @@
 
 A login screen for Wayland you conjure from shaders, images and live ASCII. In the spirit of [ly](https://codeberg.org/fairyglade/ly), drawn on the GPU with [Rune](https://github.com/anomalyco/rune).
 
-[![Lychgate](docs/gallery/candlewake.png)](docs/gallery/candlewake.mp4)
+![Lychgate](docs/gallery/candlewake.webp)
 
 ```sh
 cargo run                       # dev password: lychgate
