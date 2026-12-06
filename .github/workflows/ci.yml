@@ -2,6 +2,7 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "0 6 * * 1" # new advisories show up without new commits
@@ -22,6 +23,9 @@ jobs:
 
   audit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write # it reports advisories as a check run
     steps:
       - uses: actions/checkout@v4
       - uses: rustsec/audit-check@v2
