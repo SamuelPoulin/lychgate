@@ -1,0 +1,4 @@
+[dev]
+patch = ["src/app/view.rs"]
+features = []
+bin = "lychgate"

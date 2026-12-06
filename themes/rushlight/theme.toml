@@ -1,0 +1,27 @@
+#:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+# A single rushlight in a dark room. It gutters while you type and steadies when you stop.
+version = 1
+name = "Rushlight"
+
+[ui]
+background = "#000000"
+text = "#e8dcc4"
+muted = "#e8dcc460"
+accent = "#f0a848"
+panel = "#00000000"
+error = "#c8402c"
+
+[effects]
+fail = "flash"
+success = "fade"
+
+[[layer]]
+type = "shader"
+file = "flame.wgsl"
+
+[[layer]]
+type = "ascii"
+charset = " .'`^,:;!li1"
+cell = 10
+color = ["#000000", "#2a0f04", "#8a3510", "#f0a040", "#fff2c8"]
+under = 0.25

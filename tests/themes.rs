@@ -1,0 +1,133 @@
+use std::path::Path;
+
+use lychgate::layers;
+use lychgate::theme::{self, Effects, Fail, Success, Theme};
+use tempfile::TempDir;
+
+/// A theme folder holding `theme.toml` and the given files.
+fn theme(toml: &str, files: &[(&str, &str)]) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(theme::FILE),
+        format!("version = 1\nname = \"test\"\n{toml}"),
+    )
+    .unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    dir
+}
+
+fn error(dir: &Path) -> String {
+    layers::load(dir).err().expect("the theme is refused").to_string()
+}
+
+#[test]
+fn every_bundled_theme_loads() {
+    for dir in std::fs::read_dir("themes")
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+    {
+        layers::load(&dir.path()).unwrap_or_else(|e| panic!("{}: {e}", dir.path().display()));
+    }
+}
+
+#[test]
+fn a_new_theme_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let new = dir.path().join("mine");
+    theme::copy(&theme::find("rushlight"), &new).unwrap();
+    layers::load(&new).unwrap();
+    assert!(
+        theme::copy(&theme::find("rushlight"), &new).is_err(),
+        "it won't overwrite"
+    );
+}
+
+#[test]
+fn mistakes_say_what_is_wrong() {
+    assert!(error(theme("[ui]\ntext = \"reddish\"\n", &[]).path()).contains("text"));
+    assert!(error(theme("[[layer]]\ntype = \"shader\"\nfile = \"gone.wgsl\"\n", &[]).path()).contains("gone.wgsl"));
+    assert!(
+        error(
+            theme(
+                "[[layer]]\ntype = \"ascii\"\ncolor = [\"#000\", \"#111\"]\ncel = 4\n",
+                &[]
+            )
+            .path()
+        )
+        .contains("cel")
+    );
+    assert!(
+        error(
+            theme(
+                "[[layer]]\ntype = \"image\"\nsource = \"x.png\"\ncharset = \"ab\"\n",
+                &[]
+            )
+            .path()
+        )
+        .contains("charset")
+    );
+    assert!(error(theme("[[layer]]\ntype = \"ascii\"\ncolor = [\"#000\"]\n", &[]).path()).contains("palette"));
+    let old = tempfile::tempdir().unwrap();
+    std::fs::write(old.path().join(theme::FILE), "version = 0\nname = \"old\"\n").unwrap();
+    assert!(error(old.path()).contains("version 0"));
+}
+
+#[test]
+fn a_shader_error_points_at_its_own_file_and_line() {
+    let wgsl = "\n\nfn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> { return nope; }\n";
+    let dir = theme(
+        "[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\n",
+        &[("bg.wgsl", wgsl)],
+    );
+    let err = error(dir.path());
+    assert!(err.starts_with("layer 1: bg.wgsl:3:") && err.contains("nope"), "{err}");
+}
+
+#[test]
+fn a_broken_theme_falls_back_and_says_why() {
+    let dir = theme(
+        "[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\n",
+        &[("bg.wgsl", "fn shade() {}")],
+    );
+    let opened = layers::open(dir.path());
+    assert_eq!(opened.theme.name, "fallback");
+    assert!(opened.error.unwrap().to_string().contains("bg.wgsl"));
+}
+
+#[test]
+fn every_effect_compiles() {
+    for fail in [Fail::None, Fail::Glitch, Fail::Flash] {
+        for success in [Success::None, Success::Dissolve, Success::Crt, Success::Fade] {
+            let theme = Theme {
+                effects: Effects { fail, success },
+                ..Theme::fallback()
+            };
+            for pass in layers::effects(&theme) {
+                pass.compile().unwrap_or_else(|e| panic!("{fail:?} {success:?}: {e}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_published_schema_is_current() {
+    let published = std::fs::read_to_string("docs/theme.schema.json").unwrap_or_default();
+    assert!(
+        published == theme::schema(),
+        "run: cargo run -- schema > docs/theme.schema.json"
+    );
+}
+
+#[test]
+fn gif_frames_follow_their_delays_and_loop() {
+    let f = lychgate::assets::Frames {
+        width: 1,
+        height: 1,
+        frames: vec![vec![0; 4]; 2],
+        delays_ms: vec![100, 200],
+    };
+    assert_eq!([f.frame_at(0.05), f.frame_at(0.15), f.frame_at(0.35)], [0, 1, 0]);
+}

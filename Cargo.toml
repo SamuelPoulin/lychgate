@@ -1,0 +1,54 @@
+[package]
+name = "lychgate"
+version = "0.1.0"
+edition = "2024"
+description = "A greetd greeter for Wayland, themed with shaders, images and live ASCII"
+license = "MIT"
+
+[features]
+hot = ["rune/hot"]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12", features = ["tooling"] }
+ab_glyph = "0.2"
+bytemuck = { version = "1.25", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+naga = { version = "~30.0.1", default-features = false, features = ["wgsl-in"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+greetd_ipc = { version = "0.10", features = ["sync-codec"] }
+zeroize = "1"
+csscolorparser = { version = "0.9", features = ["serde"] }
+freedesktop-desktop-entry = "0.8"
+clap = { version = "4", features = ["derive"] }
+pollster = "1"
+shlex = "2"
+thiserror = "2"
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+systemd-journal-logger = "2.2.2"
+
+# Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12" }
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,29 @@
+#:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+version = 1
+name = "Candlewake"
+
+[ui]
+background = "#050304"
+text = "#e6d8bf"
+muted = "#e6d8bf70"
+accent = "#d9a441"
+panel = "#070404d0"
+error = "#d2442f"
+
+# Smoke rising from an unseen candle.
+[[layer]]
+type = "shader"
+file = "smoke.wgsl"
+
+# The hexafoil ward. A petal wakes with each letter.
+[[layer]]
+type = "shader"
+file = "ward.wgsl"
+
+# Everything above, redrawn as ASCII.
+[[layer]]
+type = "ascii"
+charset = " .,:;i1tfLCG08@"
+cell = 11
+edges = true
+under = 0.1

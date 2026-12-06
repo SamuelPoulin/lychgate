@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Theme",
+  "type": "object",
+  "properties": {
+    "effects": {
+      "$ref": "#/$defs/Effects"
+    },
+    "layer": {
+      "description": "Drawn bottom to top.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Layer"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "ui": {
+      "$ref": "#/$defs/Ui"
+    },
+    "version": {
+      "description": "The theme format: 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "name"
+  ],
+  "$defs": {
+    "AsciiColor": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 2
+        }
+      ]
+    },
+    "Effects": {
+      "description": "Played over the whole screen on a wrong or right password. \"none\" leaves it to the layers,\nthrough `lg.fail` and `lg.success`.",
+      "type": "object",
+      "properties": {
+        "fail": {
+          "$ref": "#/$defs/Fail"
+        },
+        "success": {
+          "$ref": "#/$defs/Success"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Fail": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "none"
+          ]
+        },
+        {
+          "description": "Torn, color-split bands.",
+          "type": "string",
+          "const": "glitch"
+        },
+        {
+          "description": "A wash of the error color.",
+          "type": "string",
+          "const": "flash"
+        }
+      ]
+    },
+    "Fit": {
+      "type": "string",
+      "enum": [
+        "cover",
+        "contain",
+        "stretch"
+      ]
+    },
+    "Font": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "description": "The family name inside it.",
+          "type": "string"
+        },
+        "file": {
+          "description": "A font file in the theme.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "family"
+      ]
+    },
+    "Layer": {
+      "oneOf": [
+        {
+          "description": "A picture or GIF.",
+          "type": "object",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/Fit"
+            },
+            "opacity": {
+              "type": "number",
+              "format": "float",
+              "default": 1.0,
+              "maximum": 1,
+              "minimum": 0
+            },
+            "source": {
+              "description": "A png, jpg or gif.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "image"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "source"
+          ]
+        },
+        {
+          "description": "A WGSL file defining `shade`.",
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "fit": {
+              "$ref": "#/$defs/Fit"
+            },
+            "opacity": {
+              "type": "number",
+              "format": "float",
+              "default": 1.0,
+              "maximum": 1,
+              "minimum": 0
+            },
+            "source": {
+              "description": "A png, jpg or gif the shader reads with `src(uv)`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "shader"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "file"
+          ]
+        },
+        {
+          "description": "A picture, or the layers below, redrawn as characters.",
+          "type": "object",
+          "properties": {
+            "cell": {
+              "description": "Character height in points.",
+              "type": "number",
+              "format": "float",
+              "default": 12.0,
+              "maximum": 96,
+              "minimum": 4
+            },
+            "charset": {
+              "description": "Characters from dark to bright.",
+              "type": "string",
+              "default": " .:-=+*#%@"
+            },
+            "color": {
+              "description": "One color or a palette from dark to bright. Default: the picture's own colors.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AsciiColor"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "edges": {
+              "description": "Draw `| / - \\` along outlines.",
+              "type": "boolean",
+              "default": false
+            },
+            "fit": {
+              "$ref": "#/$defs/Fit"
+            },
+            "font": {
+              "description": "A monospace font file. Default: the system monospace.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "opacity": {
+              "type": "number",
+              "format": "float",
+              "default": 1.0,
+              "maximum": 1,
+              "minimum": 0
+            },
+            "source": {
+              "description": "A png, jpg or gif. Default: the layers below.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "ascii"
+            },
+            "under": {
+              "description": "How much of the layers below shows between characters. Default: 1 with a source, 0\nwithout.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float",
+              "maximum": 1,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "Success": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "none",
+            "fade"
+          ]
+        },
+        {
+          "description": "Burns away in blocks with glowing edges.",
+          "type": "string",
+          "const": "dissolve"
+        },
+        {
+          "description": "Collapses to a line, then a point, like an old tube.",
+          "type": "string",
+          "const": "crt"
+        }
+      ]
+    },
+    "Ui": {
+      "description": "The form's colors, in any CSS form: `#rrggbbaa`, `rgb(…)`, a name… Shaders see them too, as\n`lg.background`, `lg.accent`…",
+      "type": "object",
+      "properties": {
+        "accent": {
+          "description": "Host name, cursor, success effect.",
+          "type": "string",
+          "default": "#d8d8d8"
+        },
+        "background": {
+          "description": "Under all layers.",
+          "type": "string",
+          "default": "#000000"
+        },
+        "error": {
+          "description": "Failure effect, notices.",
+          "type": "string",
+          "default": "#e0574a"
+        },
+        "font": {
+          "description": "The form's font. Default: the system monospace.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Font"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "muted": {
+          "description": "Labels, date, borders.",
+          "type": "string",
+          "default": "#d8d8d880"
+        },
+        "panel": {
+          "description": "The login box.",
+          "type": "string",
+          "default": "#000000c0"
+        },
+        "text": {
+          "type": "string",
+          "default": "#d8d8d8"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

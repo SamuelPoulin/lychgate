@@ -1,0 +1,16 @@
+#:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+# The form on black, nothing else.
+version = 1
+name = "Plain"
+
+[ui]
+background = "#000000"
+text = "#d0d0d0"
+muted = "#d0d0d070"
+accent = "#d0d0d0"
+panel = "#000000"
+error = "#c0504d"
+
+[effects]
+fail = "flash"
+success = "fade"
