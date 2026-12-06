@@ -2,10 +2,15 @@
 
 Each plays typing, a wrong password, then the right one.
 
-| | |
-|---|---|
-| **Candlewake**: smoke and a hexafoil ward that wakes as you type<br>![Candlewake](../docs/gallery/candlewake.webp) | **Rushlight**: one flame in a dark room<br>![Rushlight](../docs/gallery/rushlight.webp) |
-| **Plain**: the form on black<br>![Plain](../docs/gallery/plain.webp) | |
+<table>
+<tr>
+<td width="50%"><b>Candlewake</b>: smoke and a hexafoil ward that wakes as you type<br><img src="../docs/gallery/candlewake.webp" alt="Candlewake"></td>
+<td width="50%"><b>Rushlight</b>: one flame in a dark room<br><img src="../docs/gallery/rushlight.webp" alt="Rushlight"></td>
+</tr>
+<tr>
+<td width="50%"><b>Plain</b>: the form on black<br><img src="../docs/gallery/plain.webp" alt="Plain"></td>
+</tr>
+</table>
 
 To use one, set `theme = "NAME"` in `/etc/lychgate/config.toml`.
 
@@ -13,9 +18,15 @@ To use one, set `theme = "NAME"` in `/etc/lychgate/config.toml`.
 
 As it is, under a shader, or as ASCII. Each is a few lines of `theme.toml`, in [docs/showcase](../docs/showcase).
 
-| | |
-|---|---|
-| **A picture**, with a steam shader over it<br>![Your picture](../docs/gallery/picture.webp) | **A GIF**<br>![Your GIF](../docs/gallery/gif.webp) |
-| **A picture, as ASCII**<br>![Your picture, as ASCII](../docs/gallery/picture-ascii.webp) | **A GIF, as ASCII**<br>![Your GIF, as ASCII](../docs/gallery/gif-ascii.webp) |
+<table>
+<tr>
+<td width="50%"><b>A picture</b>, with a steam shader over it<br><img src="../docs/gallery/picture.webp" alt="Your picture"></td>
+<td width="50%"><b>A GIF</b><br><img src="../docs/gallery/gif.webp" alt="Your GIF"></td>
+</tr>
+<tr>
+<td width="50%"><b>A picture, as ASCII</b><br><img src="../docs/gallery/picture-ascii.webp" alt="Your picture, as ASCII"></td>
+<td width="50%"><b>A GIF, as ASCII</b><br><img src="../docs/gallery/gif-ascii.webp" alt="Your GIF, as ASCII"></td>
+</tr>
+</table>
 
 Stills from Studio Ghibli's *Spirited Away*, for illustration only.
