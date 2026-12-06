@@ -8,7 +8,6 @@ sudo install -Dm755 target/release/lychgate /usr/local/bin/lychgate
 sudo mkdir -p /usr/share/lychgate
 sudo rm -rf /usr/share/lychgate/themes
 sudo cp -r themes /usr/share/lychgate/themes
-sudo rm -f /usr/share/lychgate/themes/README.md
 sudo install -dm755 -o greeter -g greeter /var/cache/lychgate
 
 config=/etc/greetd/config.toml
