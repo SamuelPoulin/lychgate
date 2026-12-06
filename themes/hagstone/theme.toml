@@ -1,0 +1,27 @@
+#:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+# A hagstone: look through the hole and see the other side. Typing feeds it; a wrong password
+# shakes it red; the right one falls in.
+version = 1
+name = "Hagstone"
+
+[ui]
+background = "#000000"
+text = "#eadfcc"
+muted = "#eadfcc66"
+accent = "#e8a050"
+panel = "#000000c0"
+error = "#d23c28"
+
+[effects]
+fail = "none"
+success = "none"
+
+[[layer]]
+type = "shader"
+file = "hole.wgsl"
+
+[[layer]]
+type = "ascii"
+charset = " .,:;i1tfLCG08@"
+cell = 9
+under = 0.45
