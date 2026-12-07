@@ -7,7 +7,7 @@ const DISK_IN: f32 = 3.0;
 const DISK_OUT: f32 = 14.0;
 // Settings, from `[params.hagstone]` in /etc/lychgate/config.toml. ROLL turns the picture on
 // screen; TILT is how far above the disk we look from, both in radians.
-override ROLL: f32 = -0.35;
+override ROLL: f32 = 0.35;
 override TILT: f32 = 0.1;
 
 // Embers to white.
@@ -55,7 +55,7 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     // Centered a little high, so the disk passes between the clock and the form.
     var view = (px - lg.screen.xy - lg.screen.zw * vec2<f32>(0.5, 0.47)) / s;
     view.y = -view.y;
-    // Tilted, so the disk rises past the form instead of running through the host name.
+    // Tilted, so the disk slants across the form.
     view = rotate(view, -ROLL);
 
     // Just above the disk, drifting a little. A success spirals in, gathering speed, the view
