@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds the web demo into web/dist, as Rune's scripts/web-build.sh does, without needing Python.
-# Fetches the wasm-bindgen CLI matching Cargo.lock when it isn't installed.
+# Fetches the wasm-bindgen CLI matching Cargo.lock when it isn't installed. Serve it with
+# `caddy run --config web/Caddyfile --adapter caddyfile` (port 8080, or $PORT). On Dokploy with
+# Railpack: RAILPACK_PACKAGES=caddy, RAILPACK_BUILD_CMD=web/build.sh, and that as RAILPACK_START_CMD.
 set -eu
 cd "$(dirname "$0")/.."
 

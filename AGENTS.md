@@ -6,7 +6,7 @@ Overview and install: `README.md`.
 
 - `src/lib.rs`: testable core (`login.rs` state machine, `config.rs` for `/etc/lychgate/config.toml`, `theme.rs`, `layers.rs`, `uniforms.rs`). Without `GREETD_SOCK`, it uses a dev login (`lychgate`).
 - `src/app/`: Rune UI and wgpu backdrop renderer. `app::run` gathers config, theme and sessions from the machine; `app::start` builds the screen from them.
-- `web/`: the browser demo, a separate crate bundling the themes (`web/README.md`). Keep unix-only code and dependencies behind `cfg(unix)` so the library still builds for `wasm32`.
+- `web/`: the browser demo, a separate crate bundling the themes; `web/build.sh` builds it into `web/dist`. Keep unix-only code and dependencies behind `cfg(unix)` so the library still builds for `wasm32`.
 - Themes: `themes/` (bundled) and `docs/showcase/` (examples). Schema: `docs/theme.schema.json`. Shader API: `src/shaders/prelude.wgsl`.
 
 ## Commands
