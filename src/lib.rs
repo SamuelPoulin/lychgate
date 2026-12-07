@@ -5,6 +5,7 @@
 
 pub mod assets;
 pub mod config;
+pub mod cursor;
 mod error;
 pub mod greetd;
 pub mod keyboard;
