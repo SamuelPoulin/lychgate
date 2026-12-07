@@ -19,12 +19,6 @@ Your own go in `/etc/lychgate/themes`. `lychgate new <dir>` starts one.
 
 ![Hagstone](gallery/hagstone.webp)
 
-## Hollowmoon
-
-A black hole in colored ASCII, after ly's. Light on the GPU.
-
-![Hollowmoon](gallery/hollowmoon.webp)
-
 ## Plain
 
 ![Plain](gallery/plain.webp)
