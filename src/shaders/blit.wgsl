@@ -1,9 +1,9 @@
 // Paints the finished canvas at the backdrop slot inside Rune's pass.
 
 struct Place { rect: vec4<f32>, viewport: vec2<f32>, encoded: f32, _pad: f32 }
-var<immediate> place: Place;
 @group(0) @binding(0) var canvas: texture_2d<f32>;
 @group(0) @binding(1) var linear: sampler;
+@group(0) @binding(2) var<uniform> place: Place;
 
 struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> }
 

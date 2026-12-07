@@ -1,10 +1,9 @@
 //! The theme behind the form: a Rune compositor that draws the passes at the backdrop slot.
 
-use lychgate::layers::Pass;
-use lychgate::theme::Ui;
-use lychgate::uniforms::{Lychgate, rgba};
+use crate::layers::Pass;
+use crate::theme::Ui;
+use crate::uniforms::{Lychgate, rgba};
 use rune::compose::{Compositor, DeviceKey, Frame};
-use rune::wgpu;
 
 use super::State;
 use super::engine::Engine;
@@ -16,16 +15,10 @@ pub const BACKDROP: u32 = 1;
 /// Whether a GPU can draw themes. Rune draws the form without one, but not a compositor: without
 /// this check a machine with no usable GPU would get a black screen and no login. Rune has no
 /// way to ask before it starts, so this asks wgpu the same question.
-pub fn gpu_ready() -> Result<(), &'static str> {
-    let adapters = pollster::block_on(rune::render::Gpu::instance().enumerate_adapters(wgpu::Backends::all()));
-    if adapters
-        .iter()
-        .any(|a| a.features().contains(wgpu::Features::IMMEDIATES))
-    {
-        Ok(())
-    } else {
-        Err("no GPU can draw themes here, so the theme is off")
-    }
+#[cfg(unix)]
+pub fn gpu_ready() -> bool {
+    let adapters = pollster::block_on(rune::render::Gpu::instance().enumerate_adapters(rune::wgpu::Backends::all()));
+    !adapters.is_empty()
 }
 
 pub struct Backdrop {
@@ -57,10 +50,6 @@ impl Backdrop {
 }
 
 impl Compositor<State> for Backdrop {
-    fn features(&self) -> wgpu::Features {
-        wgpu::Features::IMMEDIATES
-    }
-
     fn render(&mut self, f: &mut Frame<'_, State>) {
         let Some((rect, scale)) = f.rt.effect_slot(BACKDROP).map(|s| (s.rect, s.scale)) else {
             return f.draw_ui();

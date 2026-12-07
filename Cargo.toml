@@ -2,8 +2,12 @@
 name = "lychgate"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.99"
 description = "A greetd greeter for Wayland, themed with shaders, images and live ASCII"
 license = "MIT"
+
+[workspace]
+members = ["web"]
 
 [features]
 hot = ["rune/hot"]
@@ -13,7 +17,6 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f801
 ab_glyph = "0.2"
 bytemuck = { version = "1.25", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 naga = { version = "~30.0.1", default-features = false, features = ["wgsl-in", "spv-out"] }
 schemars = "1"
@@ -23,15 +26,19 @@ toml = "0.9"
 greetd_ipc = { version = "0.10", features = ["sync-codec"] }
 zeroize = "1"
 csscolorparser = { version = "0.9", features = ["serde"] }
-freedesktop-desktop-entry = "0.8"
 clap = { version = "4", features = ["derive"] }
 pollster = "1"
 shlex = "2"
 thiserror = "2"
 anyhow = "1"
 log = "0.4"
+
+# What the greeter needs from the machine it runs on; the web demo (`web/`) does without.
+[target.'cfg(unix)'.dependencies]
 env_logger = "0.11"
 systemd-journal-logger = "2.2.2"
+freedesktop-desktop-entry = "0.8"
+fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
 
 # Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
 [patch.crates-io]
@@ -52,3 +59,10 @@ incremental = true
 
 [dev-dependencies]
 tempfile = "3"
+
+# The web demo's download: smaller over faster.
+[profile.web]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1

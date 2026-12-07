@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::error::{Error, Result, io};
+use crate::files;
 
 pub const FILE: &str = "theme.toml";
 pub const VERSION: u32 = 1;
@@ -239,7 +240,7 @@ pub fn copy(from: &Path, dir: &Path) -> Result<()> {
 impl Theme {
     pub fn load(dir: &Path) -> Result<Theme> {
         let path = dir.join(FILE);
-        let text = std::fs::read_to_string(&path).map_err(io(&path))?;
+        let text = files::read_to_string(&path).map_err(io(&path))?;
         let mut theme: Theme = toml::from_str(&text).map_err(|source| Error::Toml { path, source })?;
         theme.dir = dir.to_path_buf();
         theme.validate()?;

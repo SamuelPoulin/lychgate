@@ -1,14 +1,12 @@
 #![forbid(unsafe_code)]
 
-mod app;
-
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use lychgate::config::Config;
-use lychgate::{cursor, keyboard, layers, theme};
+use lychgate::{app, cursor, keyboard, layers, theme};
 
 #[derive(Parser)]
 #[command(version, about, args_conflicts_with_subcommands = true)]

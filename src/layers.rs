@@ -8,6 +8,7 @@ use ab_glyph::FontVec;
 use crate::assets::{self, Frames};
 use crate::config::Params;
 use crate::error::{Error, Result, io};
+use crate::files;
 use crate::theme::{AsciiColor, Fail, Fit, Layer, Success, Theme};
 
 const PRELUDE: &str = include_str!("shaders/prelude.wgsl");
@@ -85,7 +86,7 @@ impl Pass {
             }
             Layer::Shader(l) => {
                 let path = theme.path(&l.file);
-                let body = std::fs::read_to_string(&path).map_err(io(&path))?;
+                let body = files::read_to_string(&path).map_err(io(&path))?;
                 Pass {
                     label: l.file.clone(),
                     body,

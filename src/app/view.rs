@@ -1,5 +1,5 @@
-use lychgate::login::{Event, Pace, Phase};
-use lychgate::theme;
+use crate::login::{Event, Pace, Phase};
+use crate::theme;
 use rune::tok::{TextStyle, motion};
 use rune::{CaretStyle, Color, Cursor, Cx, El, Key, KeyEvent, Tx, col, effect, el, row, text, text_input};
 
@@ -154,7 +154,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .gap(6.0)
                 .live_offset(&s.shake)
                 .child(text(s.host.as_str()).font(mono(12.0)).color(ui.accent))
-                .child(panel),
+                .child(panel)
+                .children(s.hint().map(|h| text(h).font(mono(11.0)).color(ui.muted))),
         );
 
     let small = |t: &str, c| text(t).font(mono(11.0)).color(c);

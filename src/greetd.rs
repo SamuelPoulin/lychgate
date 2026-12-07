@@ -1,8 +1,9 @@
 //! Logging in through greetd, or a development stand-in when greetd isn't running us.
 
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use greetd_ipc::codec::SyncCodec;
@@ -47,7 +48,7 @@ impl Backend {
             Backend::Dev => return Outcome::Denied,
             Backend::Greetd(sock) => sock,
         };
-        UnixStream::connect(sock)
+        connect(sock)
             .and_then(|mut stream| converse(&mut stream, user, password, session))
             .unwrap_or_else(|e| Outcome::Failed(format!("greetd: {e}")))
     }
@@ -80,6 +81,16 @@ impl Backend {
         }
         Ok(())
     }
+}
+
+#[cfg(unix)]
+fn connect(sock: &Path) -> io::Result<UnixStream> {
+    UnixStream::connect(sock)
+}
+
+#[cfg(not(unix))]
+fn connect(sock: &Path) -> io::Result<io::Empty> {
+    Err(io::Error::other(format!("{} needs unix", sock.display())))
 }
 
 /// One login attempt in greetd's protocol: create a session, answer its password prompt, then

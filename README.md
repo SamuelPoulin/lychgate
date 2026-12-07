@@ -11,3 +11,5 @@ cargo run                       # password: lychgate
 scripts/install.sh
 sudo systemctl enable greetd
 ```
+
+There's also a [browser demo](web/README.md) with every bundled theme.
