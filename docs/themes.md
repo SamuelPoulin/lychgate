@@ -5,7 +5,21 @@
 theme = "candlewake"
 ```
 
-Your own go in `/etc/lychgate/themes`. `lychgate new <dir>` starts one.
+Your own go in `/etc/lychgate/themes`. `lychgate new <dir>` starts one. One from the internet is a folder too:
+
+```sh
+sudo git clone <url> /etc/lychgate/themes/<name>
+lychgate check <name>
+```
+
+Some themes have settings: the `override` constants in their shaders. Set them by theme:
+
+```toml
+# /etc/lychgate/config.toml
+[params.hagstone]
+ROLL = 0.4 # radians the picture turns
+TILT = 0.5 # radians above the disk
+```
 
 ## Candlewake
 

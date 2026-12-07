@@ -254,7 +254,8 @@ pub fn run(theme: Option<String>, rune_args: Vec<String>) -> anyhow::Result<()> 
         Ok(config) => (config, None),
         Err(e) => (Config::default(), Some(e.to_string())),
     };
-    let opened = layers::open(&theme::find(theme.as_deref().unwrap_or(&config.theme)));
+    let name = theme.as_deref().unwrap_or(&config.theme);
+    let opened = layers::open(&theme::find(name), &config.params(name));
     let gpu = backdrop::gpu_ready();
     let animated = gpu.is_ok() && opened.animated();
     let notices = [

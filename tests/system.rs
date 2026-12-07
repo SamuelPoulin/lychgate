@@ -49,6 +49,9 @@ fn the_config_picks_a_theme_and_rejects_typos() {
         ["shutdown", "-r", "now"]
     );
     assert_eq!(Config::parse("theme = \"rushlight\"").unwrap().theme, "rushlight");
+    let config = Config::parse("[params.hagstone]\nROLL = -0.6\nTILT = 1").unwrap();
+    assert_eq!(config.params("hagstone")["TILT"], 1.0);
+    assert!(config.params("rushlight").is_empty());
     assert!(
         Config::parse("theem = \"rushlight\"")
             .unwrap_err()

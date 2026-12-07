@@ -1,6 +1,7 @@
 //! The system's choices, in `/etc/lychgate/config.toml`. It's system-wide because the greeter
 //! runs before anyone has logged in.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -8,6 +9,9 @@ use serde::Deserialize;
 use crate::error::{Error, Result};
 
 pub const FILE: &str = "/etc/lychgate/config.toml";
+
+/// A theme's settings: values for the `override` constants in its shaders, by name.
+pub type Params = BTreeMap<String, f64>;
 
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -20,6 +24,8 @@ pub struct Config {
     pub poweroff: Vec<String>,
     /// F2.
     pub reboot: Vec<String>,
+    /// Settings by theme, as `theme` names it: `[params.hagstone]`, then `ROLL = -0.6`.
+    pub params: BTreeMap<String, Params>,
 }
 
 impl Default for Config {
@@ -30,6 +36,7 @@ impl Default for Config {
             scale: None,
             poweroff: systemctl("poweroff"),
             reboot: systemctl("reboot"),
+            params: BTreeMap::new(),
         }
     }
 }
@@ -52,6 +59,11 @@ impl Config {
                 source,
             }),
         }
+    }
+
+    /// The settings for `theme`, as named in `theme` or `--theme`.
+    pub fn params(&self, theme: &str) -> Params {
+        self.params.get(theme).cloned().unwrap_or_default()
     }
 
     /// The UI's zoom on a screen `height` pixels tall that the compositor scales by `scale`:

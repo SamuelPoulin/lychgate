@@ -6,6 +6,7 @@ use std::path::Path;
 use ab_glyph::FontVec;
 
 use crate::assets::{self, Frames};
+use crate::config::Params;
 use crate::error::{Error, Result, io};
 use crate::theme::{AsciiColor, Fail, Fit, Layer, Success, Theme};
 
@@ -27,6 +28,8 @@ pub struct Pass {
     pub ascii: Option<Ascii>,
     /// Whether it changes on its own, so it needs frames while the screen is live.
     pub animated: bool,
+    /// Values for the `override` constants it declares.
+    pub constants: Vec<(String, f64)>,
 }
 
 /// The ascii shader's options.
@@ -59,12 +62,13 @@ impl Pass {
             opacity: 1.0,
             ascii: None,
             animated: false,
+            constants: vec![],
         }
     }
 
-    fn new(theme: &Theme, layer: &Layer) -> Result<Pass> {
+    fn new(theme: &Theme, layer: &Layer, params: &Params) -> Result<Pass> {
         let source = |file: &Option<String>| file.as_deref().map(|f| Frames::load(&theme.path(f))).transpose();
-        let pass = match layer {
+        let mut pass = match layer {
             Layer::Image(l) => {
                 let source = Frames::load(&theme.path(&l.source))?;
                 Pass {
@@ -86,6 +90,7 @@ impl Pass {
                     opacity: l.opacity,
                     ascii: None,
                     animated: true,
+                    constants: vec![],
                 }
             }
             Layer::Ascii(l) => {
@@ -116,7 +121,14 @@ impl Pass {
                 }
             }
         };
-        pass.compile()?;
+        let (module, info) = pass.parse()?;
+        pass.constants = module
+            .overrides
+            .iter()
+            .filter_map(|(_, o)| o.name.as_ref())
+            .filter_map(|name| params.get(name).map(|v| (name.clone(), *v)))
+            .collect();
+        pass.check_constants(&module, &info)?;
         Ok(Pass {
             opacity: pass.opacity.clamp(0.0, 1.0),
             ..pass
@@ -125,6 +137,11 @@ impl Pass {
 
     /// Parses and validates the WGSL as the GPU will see it.
     pub fn compile(&self) -> Result<()> {
+        let (module, info) = self.parse()?;
+        self.check_constants(&module, &info)
+    }
+
+    fn parse(&self) -> Result<(naga::Module, naga::valid::ModuleInfo)> {
         let wgsl = self.wgsl();
         let lines = self.body.lines().count() as u32;
         let error = |loc: Option<naga::SourceLocation>, message: String| Error::Shader {
@@ -136,7 +153,7 @@ impl Pass {
         };
         let module =
             naga::front::wgsl::parse_str(&wgsl).map_err(|e| error(e.location(&wgsl), e.message().to_string()))?;
-        naga::valid::Validator::new(
+        let info = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::default(),
         )
@@ -147,6 +164,19 @@ impl Pass {
                 e.location(&wgsl),
                 causes.map(|c| c.to_string()).collect::<Vec<_>>().join(": "),
             )
+        })?;
+        Ok((module, info))
+    }
+
+    /// Refuses `constants` that don't suit their overrides, as the GPU would.
+    fn check_constants(&self, module: &naga::Module, info: &naga::valid::ModuleInfo) -> Result<()> {
+        let constants: naga::back::PipelineConstants = self.constants.iter().cloned().collect();
+        naga::back::pipeline_constants::process_overrides(module, info, None, &constants).map_err(|e| {
+            Error::Shader {
+                file: self.label.clone(),
+                at: None,
+                message: format!("params: {e}"),
+            }
         })?;
         Ok(())
     }
@@ -171,20 +201,26 @@ pub fn effects(theme: &Theme) -> Vec<Pass> {
         .collect()
 }
 
-/// The theme at `dir` and its layers, or why it can't show.
-pub fn load(dir: &Path) -> Result<(Theme, Vec<Pass>)> {
+/// The theme at `dir` and its layers with `params` set, or why it can't show.
+pub fn load(dir: &Path, params: &Params) -> Result<(Theme, Vec<Pass>)> {
     let theme = Theme::load(dir)?;
     let passes = theme
         .layers
         .iter()
         .enumerate()
         .map(|(i, layer)| {
-            Pass::new(&theme, layer).map_err(|e| Error::Layer {
+            Pass::new(&theme, layer, params).map_err(|e| Error::Layer {
                 index: i + 1,
                 source: Box::new(e),
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let set = |name: &String| passes.iter().any(|p| p.constants.iter().any(|(n, _)| n == name));
+    if let Some(name) = params.keys().find(|name| !set(name)) {
+        return Err(Error::Theme(format!(
+            "params: no layer's shader declares `override {name}`"
+        )));
+    }
     Ok((theme, passes))
 }
 
@@ -204,8 +240,8 @@ impl Opened {
 }
 
 /// A login screen must always show: a theme that can't load falls back to a plain one.
-pub fn open(dir: &Path) -> Opened {
-    let (theme, mut passes, error) = match load(dir) {
+pub fn open(dir: &Path, params: &Params) -> Opened {
+    let (theme, mut passes, error) = match load(dir, params) {
         Ok((theme, passes)) => (theme, passes, None),
         Err(e) => (Theme::fallback(), vec![], Some(e)),
     };
