@@ -54,18 +54,21 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     var view = (px - lg.screen.xy - lg.screen.zw * vec2<f32>(0.5, 0.47)) / s;
     view.y = -view.y;
 
-    // Just above the disk, drifting a little. A success falls in, gathering speed until the
-    // horizon closes over everything.
-    let fall = pow(lg.success, 4.0);
-    let distance = 22.0 * pow(3.0 / 22.0, fall);
-    let tilt = 0.1 + 0.02 * sin(t * 0.11);
-    let eye = vec3<f32>(0.0, sin(tilt), -cos(tilt)) * distance;
+    // Just above the disk, drifting a little. A success spirals in, gathering speed: the view
+    // widens, the light ahead brightens as it falls in with us, and the shadow closes over it.
+    // lg.success eases in and out; undo that to accelerate the whole way down.
+    let falling = 0.5 - sin(asin(1.0 - 2.0 * lg.success) / 3.0);
+    let fall = pow(falling, 2.5);
+    let distance = 22.0 * pow(2.0 / 22.0, fall);
+    let around = 0.8 * fall;
+    let tilt = 0.1 + 0.02 * sin(t * 0.11) + 0.08 * fall;
+    let eye = vec3<f32>(sin(around) * cos(tilt), sin(tilt), -cos(around) * cos(tilt)) * distance;
     let forward = normalize(-eye);
     let right = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), forward));
     let up = cross(forward, right);
 
     var pos = eye;
-    var vel = normalize(forward * 1.25 + right * view.x + up * view.y);
+    var vel = normalize(forward * mix(1.25, 0.8, fall) + right * view.x + up * view.y);
     // Light bends as if pulled by 1.5 h² / r⁵, which traces exactly Schwarzschild's null orbits.
     let h = cross(pos, vel);
     let h2 = dot(h, h);
@@ -94,5 +97,6 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     // A wrong password cools the disk to the error color for a moment.
     let hurt = dot(color, vec3<f32>(0.3, 0.5, 0.2));
     color = mix(color, lg.error.rgb * hurt * 2.0, lg.fail * 0.7);
+    color *= (1.0 + 2.0 * fall) * (1.0 - smoothstep(0.85, 1.0, falling));
     return vec4<f32>(1.0 - exp(-color * 1.4), 1.0);
 }
