@@ -103,11 +103,18 @@ fn texture_desc(
     }
 }
 
-/// A source's frames with their mipmaps, as a texture array.
-fn upload_frames(device: &wgpu::Device, queue: &wgpu::Queue, frames: &Frames) -> wgpu::TextureView {
-    let mips = frames.mips();
-    let levels = mips[0].len() as u32;
-    let data: Vec<u8> = mips.into_iter().flatten().flat_map(|(_, _, pixels)| pixels).collect();
+/// A source's frames, with their mipmaps if `mipmapped`, as a texture array.
+fn upload_frames(device: &wgpu::Device, queue: &wgpu::Queue, frames: &Frames, mipmapped: bool) -> wgpu::TextureView {
+    let (levels, data) = if mipmapped {
+        let mips = frames.mips();
+        let levels = mips[0].len() as u32;
+        (
+            levels,
+            mips.into_iter().flatten().flat_map(|(_, _, pixels)| pixels).collect(),
+        )
+    } else {
+        (1, frames.frames.concat())
+    };
     let desc = texture_desc(
         [frames.width, frames.height, frames.frames.len() as u32],
         levels,
@@ -409,7 +416,7 @@ impl GpuPass {
             glyphs: 1,
             pixels: vec![0],
         };
-        let source = upload_frames(device, queue, frames);
+        let source = upload_frames(device, queue, frames, pass.mipmapped);
         let source_params = uniform_buffer(
             device,
             &LgSource {

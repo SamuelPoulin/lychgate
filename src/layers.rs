@@ -23,6 +23,8 @@ pub struct Pass {
     /// The WGSL defining `shade`.
     pub body: String,
     pub source: Option<Frames>,
+    /// Whether the shader may read its source below full size (`src_lod`), so it needs mipmaps.
+    pub mipmapped: bool,
     pub fit: Fit,
     pub opacity: f32,
     pub ascii: Option<Ascii>,
@@ -58,6 +60,7 @@ impl Pass {
             label: label.into(),
             body: body.into(),
             source: None,
+            mipmapped: true,
             fit: Fit::Cover,
             opacity: 1.0,
             ascii: None,
@@ -74,6 +77,7 @@ impl Pass {
                 Pass {
                     animated: source.animated(),
                     source: Some(source),
+                    mipmapped: false,
                     fit: l.fit,
                     opacity: l.opacity,
                     ..Pass::builtin("image", IMAGE)
@@ -86,6 +90,7 @@ impl Pass {
                     label: l.file.clone(),
                     body,
                     source: source(&l.source)?,
+                    mipmapped: true,
                     fit: l.fit,
                     opacity: l.opacity,
                     ascii: None,
