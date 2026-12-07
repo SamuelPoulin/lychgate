@@ -5,6 +5,7 @@
 const STEPS: i32 = 400;
 const DISK_IN: f32 = 3.0;
 const DISK_OUT: f32 = 14.0;
+const ROLL: f32 = -0.35;
 
 // Embers to white.
 fn ember(x: f32) -> vec3<f32> {
@@ -51,6 +52,8 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     // Centered a little high, so the disk passes between the clock and the form.
     var view = (px - lg.screen.xy - lg.screen.zw * vec2<f32>(0.5, 0.47)) / s;
     view.y = -view.y;
+    // Tilted, so the disk rises past the form instead of running through the host name.
+    view = rotate(view, -ROLL);
 
     // Just above the disk, drifting a little. A success spirals in, gathering speed, the view
     // widening until the shadow closes over it.
