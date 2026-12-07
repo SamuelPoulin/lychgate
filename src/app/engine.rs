@@ -454,7 +454,15 @@ impl GpuPass {
         // Glyphs are drawn at the screen's pixel size, again if it changes.
         let height = (ascii.cell * scale).round().max(4.0) as u32;
         if self.atlas.0 != height {
-            let atlas = Atlas::render(&ascii.font, &ascii.chars, height);
+            let max_width = f.device.limits().max_texture_dimension_2d;
+            let atlas = Atlas::render(&ascii.font, &ascii.chars, height, max_width);
+            if atlas.cell[1] < height {
+                log::warn!(
+                    "{} glyphs at {height}px don't fit the GPU: drawn at {}px",
+                    ascii.chars.len(),
+                    atlas.cell[1]
+                );
+            }
             self.atlas = (height, upload_atlas(f.device, f.queue, &atlas));
             self.group = bind_source(
                 f.device,

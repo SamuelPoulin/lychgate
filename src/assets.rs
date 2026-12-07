@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-use image::AnimationDecoder;
+use image::{AnimationDecoder, ImageDecoder};
 
 use crate::error::{Error, Result, io};
 
@@ -30,61 +30,56 @@ impl Frames {
             path: path.into(),
             source,
         };
+        let refuse = |reason: String| Error::File {
+            path: path.into(),
+            reason,
+        };
+        // Sizes are checked before decoding, so a huge picture can't take the memory first.
+        let check = |(width, height): (u32, u32)| {
+            if width > MAX_SIDE || height > MAX_SIDE {
+                return Err(refuse(format!(
+                    "{width}x{height} is larger than {MAX_SIDE}px on a side"
+                )));
+            }
+            Ok((width, height))
+        };
         let reader = image::ImageReader::open(path)
             .map_err(io(path))?
             .with_guessed_format()
             .map_err(io(path))?;
-        let out = if reader.format() == Some(image::ImageFormat::Gif) {
-            let frames = image::codecs::gif::GifDecoder::new(reader.into_inner())
-                .and_then(|gif| gif.into_frames().collect_frames())
-                .map_err(image)?;
-            let refuse = |reason: String| Error::File {
-                path: path.into(),
-                reason,
-            };
-            if frames.len() > MAX_FRAMES {
-                return Err(refuse(format!("{} frames, at most {MAX_FRAMES}", frames.len())));
-            }
-            let (width, height) = frames
-                .first()
-                .map(|f| f.buffer().dimensions())
-                .ok_or_else(|| refuse("no frames".into()))?;
-            let delays_ms = frames
-                .iter()
-                .map(|f| {
-                    let (n, d) = f.delay().numer_denom_ms();
-                    (n / d.max(1)).max(20)
-                })
-                .collect();
-            Frames {
+        if reader.format() != Some(image::ImageFormat::Gif) {
+            let decoder = reader.into_decoder().map_err(image)?;
+            let (width, height) = check(decoder.dimensions())?;
+            let img = image::DynamicImage::from_decoder(decoder).map_err(image)?.into_rgba8();
+            return Ok(Frames {
                 width,
                 height,
-                frames: frames.into_iter().map(|f| f.into_buffer().into_raw()).collect(),
-                delays_ms,
-            }
-        } else {
-            let img = reader.decode().map_err(image)?.into_rgba8();
-            Frames {
-                width: img.width(),
-                height: img.height(),
                 frames: vec![img.into_raw()],
                 delays_ms: vec![0],
-            }
-        };
-        let refuse = |reason: String| {
-            Err(Error::File {
-                path: path.into(),
-                reason,
-            })
-        };
-        if out.width > MAX_SIDE || out.height > MAX_SIDE {
-            return refuse(format!(
-                "{}x{} is larger than {MAX_SIDE}px on a side",
-                out.width, out.height
-            ));
+            });
         }
-        if out.frames.len() * (out.width * out.height * 4) as usize > MAX_BYTES {
-            return refuse(format!("decodes to more than {} MB", MAX_BYTES >> 20));
+        let gif = image::codecs::gif::GifDecoder::new(reader.into_inner()).map_err(image)?;
+        let (width, height) = check(gif.dimensions())?;
+        let mut out = Frames {
+            width,
+            height,
+            frames: vec![],
+            delays_ms: vec![],
+        };
+        for frame in gif.into_frames() {
+            if out.frames.len() == MAX_FRAMES {
+                return Err(refuse(format!("more than {MAX_FRAMES} frames")));
+            }
+            if (out.frames.len() + 1) * (width * height * 4) as usize > MAX_BYTES {
+                return Err(refuse(format!("decodes to more than {} MB", MAX_BYTES >> 20)));
+            }
+            let frame = frame.map_err(image)?;
+            let (n, d) = frame.delay().numer_denom_ms();
+            out.delays_ms.push((n / d.max(1)).max(20));
+            out.frames.push(frame.into_buffer().into_raw());
+        }
+        if out.frames.is_empty() {
+            return Err(refuse("no frames".into()));
         }
         Ok(out)
     }
@@ -153,11 +148,18 @@ pub struct Atlas {
 }
 
 impl Atlas {
-    pub fn render(font: &FontVec, chars: &[char], height_px: u32) -> Atlas {
+    /// Glyphs `height_px` tall, or smaller if the strip would be wider than `max_width`.
+    pub fn render(font: &FontVec, chars: &[char], height_px: u32, max_width: u32) -> Atlas {
+        let advance = font
+            .as_scaled(PxScale::from(1.0))
+            .h_advance(font.glyph_id('M'))
+            .max(1e-3);
+        let fits = ((max_width / chars.len().max(1) as u32) as f32 / advance) as u32;
+        let height_px = height_px.min(fits).max(1);
         let scale = PxScale::from(height_px as f32);
         let scaled = font.as_scaled(scale);
         let width = scaled.h_advance(font.glyph_id('M')).round().max(1.0) as u32;
-        let (cw, ch) = (width, height_px.max(1));
+        let (cw, ch) = (width, height_px);
         let stride = cw * chars.len() as u32;
         let mut pixels = vec![0u8; (stride * ch) as usize];
         let baseline = (ch as f32 + scaled.ascent() + scaled.descent()) / 2.0;

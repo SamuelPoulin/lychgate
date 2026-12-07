@@ -71,7 +71,12 @@ impl Backend {
             .output()
             .map_err(|e| fail(e.to_string()))?;
         if !out.status.success() {
-            return Err(fail(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(fail(if stderr.is_empty() {
+                out.status.to_string()
+            } else {
+                stderr
+            }));
         }
         Ok(())
     }
@@ -93,9 +98,10 @@ pub fn converse<S: Read + Write>(stream: &mut S, user: &str, password: &str, ses
         sent.map_err(io::Error::other)?;
         let response = Response::read_from(stream).map_err(io::Error::other)?;
         request = match (response, &request) {
+            // Only a hidden prompt gets the password: a visible one asks for something else.
             (
                 Response::AuthMessage {
-                    auth_message_type: AuthMessageType::Secret | AuthMessageType::Visible,
+                    auth_message_type: AuthMessageType::Secret,
                     ..
                 },
                 _,
@@ -115,7 +121,7 @@ pub fn converse<S: Read + Write>(stream: &mut S, user: &str, password: &str, ses
             (Response::AuthMessage { auth_message, .. }, _) => {
                 cancel(stream);
                 return Ok(Outcome::Failed(format!(
-                    "a second prompt isn't supported yet: {auth_message}"
+                    "only password prompts are supported: {auth_message}"
                 )));
             }
             (Response::Success, Request::StartSession { .. }) => return Ok(Outcome::Started),

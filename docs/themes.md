@@ -12,6 +12,8 @@ sudo git clone <url> /etc/lychgate/themes/<name>
 lychgate check <name>
 ```
 
+`check` catches mistakes, not a shader too heavy for your GPU, which can stall the login screen: install themes you trust.
+
 Some themes have settings: the `override` constants in their shaders. Set them by theme:
 
 ```toml

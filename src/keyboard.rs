@@ -28,7 +28,7 @@ impl Keymap {
     /// `Option "XkbLayout" "fr"` lines.
     pub fn from_x11(text: &str) -> Keymap {
         let mut k = Keymap::default();
-        for line in text.lines() {
+        for line in text.lines().filter(|l| l.trim_start().starts_with("Option")) {
             let words: Vec<&str> = line.split('"').map(str::trim).collect();
             let (Some(&key), Some(&value)) = (words.get(1), words.get(3)) else {
                 continue;
@@ -50,7 +50,7 @@ impl Keymap {
         let Some(keymap) = vconsole.lines().find_map(|l| l.trim().strip_prefix("KEYMAP=")) else {
             return Keymap::default();
         };
-        let keymap = keymap.trim_matches('"');
+        let keymap = keymap.trim_matches(['"', '\'']);
         let Some(row) = map
             .lines()
             .map(|l| l.split_whitespace().collect::<Vec<_>>())

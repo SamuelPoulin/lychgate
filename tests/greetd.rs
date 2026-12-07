@@ -18,6 +18,8 @@ fn gnome() -> Session {
 /// failure until the greeter cancels it, across connections.
 struct FakeGreetd {
     password: &'static str,
+    /// Whether PAM asks with a visible prompt, as for a one-time code, rather than a hidden one.
+    visible: bool,
     configuring: bool,
     started: Option<(Vec<String>, Vec<String>)>,
 }
@@ -26,6 +28,7 @@ impl FakeGreetd {
     fn new(password: &'static str) -> FakeGreetd {
         FakeGreetd {
             password,
+            visible: false,
             configuring: false,
             started: None,
         }
@@ -49,11 +52,16 @@ impl FakeGreetd {
                     assert_eq!(username, "ada");
                     self.configuring = true;
                     Response::AuthMessage {
-                        auth_message_type: AuthMessageType::Secret,
+                        auth_message_type: if self.visible {
+                            AuthMessageType::Visible
+                        } else {
+                            AuthMessageType::Secret
+                        },
                         auth_message: "Password: ".into(),
                     }
                 }
                 Request::PostAuthMessageResponse { response } if response.as_deref() == Some(self.password) => {
+                    assert!(!self.visible, "the password went to a visible prompt");
                     Response::Success
                 }
                 Request::PostAuthMessageResponse { .. } => error(ErrorType::AuthError, "nope"),
@@ -91,6 +99,16 @@ fn the_right_password_works_after_a_wrong_one() {
 }
 
 #[test]
+fn the_password_only_answers_a_hidden_prompt() {
+    let mut greetd = FakeGreetd {
+        visible: true,
+        ..FakeGreetd::new("hunter2")
+    };
+    assert!(matches!(greetd.serve("hunter2"), Outcome::Failed(_)));
+    assert!(!greetd.configuring, "the attempt is cancelled");
+}
+
+#[test]
 fn a_session_starts_the_way_greetd_runs_it() {
     let home = tempfile::tempdir().unwrap();
     let session = Session {
@@ -117,5 +135,7 @@ fn a_failing_power_command_says_why() {
         .power(&["sh".into(), "-c".into(), "echo denied >&2; exit 1".into()])
         .unwrap_err();
     assert!(err.to_string().contains("denied"), "{err}");
+    let quiet = greetd.power(&["sh".into(), "-c".into(), "exit 3".into()]).unwrap_err();
+    assert!(quiet.to_string().contains("exit status: 3"), "{quiet}");
     assert!(greetd.power(&[]).is_err());
 }

@@ -204,6 +204,9 @@ pub fn effects(theme: &Theme) -> Vec<Pass> {
 /// The theme at `dir` and its layers with `params` set, or why it can't show.
 pub fn load(dir: &Path, params: &Params) -> Result<(Theme, Vec<Pass>)> {
     let theme = Theme::load(dir)?;
+    if let Some(font) = &theme.ui.font {
+        assets::load_font(&theme.path(&font.file)).map_err(|e| Error::Theme(format!("ui.font: {e}")))?;
+    }
     let passes = theme
         .layers
         .iter()

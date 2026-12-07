@@ -72,8 +72,8 @@ fn big_screens_zoom_unless_the_compositor_scales() {
 
 #[test]
 fn the_keyboard_layout_comes_from_x11_else_the_console() {
-    let x11 =
-        "Section \"InputClass\"\n    Option \"XkbLayout\" \"fr\"\n    Option \"XkbVariant\" \"bepo\"\nEndSection\n";
+    let x11 = "Section \"InputClass\"\n    Option \"XkbLayout\" \"fr\"\n    Option \"XkbVariant\" \"bepo\"\n    \
+        # Option \"XkbModel\" \"pc105\"\nEndSection\n";
     assert_eq!(
         Keymap::from_x11(x11),
         Keymap {
@@ -85,6 +85,7 @@ fn the_keyboard_layout_comes_from_x11_else_the_console() {
     let map =
         "# comment\nde-latin1\tde\tpc105\t-\tterminate:ctrl_alt_bksp\nus\tus\tpc105\t-\tterminate:ctrl_alt_bksp\n";
     let de = Keymap::from_console("KEYMAP=de-latin1\n", map);
+    assert_eq!(Keymap::from_console("KEYMAP='de-latin1'\n", map), de);
     assert_eq!((de.layout.as_deref(), de.variant), (Some("de"), None));
     assert_eq!(Keymap::from_console("FONT=x\n", map), Keymap::default());
     assert_eq!(Keymap::from_console("KEYMAP=nope\n", map), Keymap::default());
