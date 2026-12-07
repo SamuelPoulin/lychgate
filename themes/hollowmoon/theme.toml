@@ -7,7 +7,7 @@ name = "Hollowmoon"
 background = "#000000"
 text = "#f2e8dc"
 muted = "#f2e8dc70"
-accent = "#ffd75f"
+accent = "#f0c070"
 panel = "#000000d0"
 error = "#e0506a"
 

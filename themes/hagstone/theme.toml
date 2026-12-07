@@ -22,5 +22,6 @@ file = "hole.wgsl"
 [[layer]]
 type = "ascii"
 charset = " .,:;i1tfLCG08@"
-cell = 9
-under = 0.45
+cell = 12
+color = ["#000000", "#2a0c06", "#6e2410", "#b8521c", "#e89a48", "#f6d49a", "#fff6e6"]
+under = 0

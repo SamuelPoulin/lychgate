@@ -23,28 +23,26 @@ fn disk(hit: vec3<f32>, dir: vec3<f32>, t: f32) -> vec4<f32> {
     let r = length(hit.xz);
     if r < DISK_IN || r > DISK_OUT { return vec4<f32>(0.0); }
 
-    // Keplerian: the inner disk turns faster, shearing the gas into streaks.
-    let spin = t * 0.9 * pow(r, -1.5);
-    let q = rotate(hit.xz, spin);
-    let gas = lg_fbm(q * 0.9 + vec2<f32>(r * 1.7, 0.0)) * (0.6 + 0.6 * lg_noise(vec2<f32>(r * 5.0, 3.0)));
+    // Keplerian: the inner disk turns faster. Broad rings, slowly smeared around.
+    let q = rotate(hit.xz, t * 0.9 * pow(r, -1.5));
+    let gas = 0.6 * lg_noise(vec2<f32>(r * 2.2, 0.5)) + 0.4 * lg_noise(q * 0.7 + vec2<f32>(r, 0.0));
     let edges = smoothstep(DISK_IN, DISK_IN + 0.4, r) * smoothstep(DISK_OUT, DISK_IN + 3.0, r);
-    let density = edges * smoothstep(0.2, 0.75, gas);
+    let density = edges * (0.45 + 0.55 * gas);
 
     // Hotter inside; brighter where the gas comes at us, dimmer as its light climbs out.
     let v = sqrt(0.5 / (r - 1.0));
     let along = dot(normalize(vec3<f32>(-hit.z, 0.0, hit.x)), dir);
     let g = sqrt(1.0 - v * v) / (1.0 + v * along) * sqrt(1.0 - 1.0 / r);
     let heat = pow(DISK_IN / r, 1.2) * (0.3 + 0.7 * g * g);
-    return vec4<f32>(ember(heat * (0.6 + gas)) * (0.8 + 1.5 * heat), density);
+    return vec4<f32>(ember(heat * (0.6 + gas)) * (0.8 + 1.5 * heat), min(density * 1.5, 1.0));
 }
 
 fn stars(dir: vec3<f32>) -> vec3<f32> {
-    let sphere = vec2<f32>(atan2(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 120.0;
+    let sphere = vec2<f32>(atan2(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 45.0;
     let cell = floor(sphere);
     let at = cell + 0.25 + 0.5 * vec2<f32>(lg_hash(cell + 7.0), lg_hash(cell + 13.0));
-    let bright = pow(lg_hash(cell), 24.0) * smoothstep(0.18, 0.0, length(sphere - at));
-    let mist = pow(lg_fbm(sphere * 0.03), 3.0) * 0.12;
-    return vec3<f32>(1.0, 0.9, 0.8) * bright * 2.0 + vec3<f32>(0.45, 0.25, 0.3) * mist;
+    let bright = step(0.95, lg_hash(cell)) * smoothstep(0.22, 0.05, length(sphere - at));
+    return vec3<f32>(1.0, 0.9, 0.8) * bright * 0.3;
 }
 
 fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
@@ -54,8 +52,8 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     var view = (px - lg.screen.xy - lg.screen.zw * vec2<f32>(0.5, 0.47)) / s;
     view.y = -view.y;
 
-    // Just above the disk, drifting a little. A success spirals in, gathering speed: the view
-    // widens, the light ahead brightens as it falls in with us, and the shadow closes over it.
+    // Just above the disk, drifting a little. A success spirals in, gathering speed, the view
+    // widening until the shadow closes over it.
     // lg.success eases in and out; undo that to accelerate the whole way down.
     let falling = 0.5 - sin(asin(1.0 - 2.0 * lg.success) / 3.0);
     let fall = pow(falling, 2.5);
@@ -94,9 +92,7 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     }
     if escaped { color += (1.0 - cover) * stars(normalize(vel)); }
 
-    // A wrong password cools the disk to the error color for a moment.
-    let hurt = dot(color, vec3<f32>(0.3, 0.5, 0.2));
-    color = mix(color, lg.error.rgb * hurt * 2.0, lg.fail * 0.7);
-    color *= (1.0 + 2.0 * fall) * (1.0 - smoothstep(0.85, 1.0, falling));
-    return vec4<f32>(1.0 - exp(-color * 1.4), 1.0);
+    // A wrong password dims it for a moment.
+    color *= (1.0 - 0.6 * lg.fail) * (1.0 - smoothstep(0.85, 1.0, falling));
+    return vec4<f32>(1.0 - exp(-color * 2.2), 1.0);
 }
