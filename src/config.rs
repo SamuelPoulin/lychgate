@@ -16,7 +16,7 @@ pub struct Config {
     pub theme: String,
     /// How much bigger to draw everything. Default: from the screen's resolution.
     pub scale: Option<f32>,
-    /// F1. `loginctl` works with systemd and elogind.
+    /// F1. On elogind, use `loginctl poweroff`.
     pub poweroff: Vec<String>,
     /// F2.
     pub reboot: Vec<String>,
@@ -24,12 +24,12 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        let loginctl = |verb: &str| vec!["loginctl".into(), verb.into()];
+        let systemctl = |verb: &str| vec!["systemctl".into(), verb.into()];
         Config {
             theme: "candlewake".into(),
             scale: None,
-            poweroff: loginctl("poweroff"),
-            reboot: loginctl("reboot"),
+            poweroff: systemctl("poweroff"),
+            reboot: systemctl("reboot"),
         }
     }
 }

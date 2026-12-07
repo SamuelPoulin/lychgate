@@ -52,7 +52,7 @@ impl Backend {
             .unwrap_or_else(|e| Outcome::Failed(format!("greetd: {e}")))
     }
 
-    /// Runs a power command (`loginctl poweroff` by default). The dev backend only logs it.
+    /// Runs a power command (`systemctl poweroff` by default). The dev backend only logs it.
     pub fn power(&self, cmd: &[String]) -> Result<()> {
         let command = cmd.join(" ");
         let fail = |reason: String| Error::Command {

@@ -41,7 +41,7 @@ fn the_last_choice_reads_back() {
 #[test]
 fn the_config_picks_a_theme_and_rejects_typos() {
     assert_eq!(Config::parse("").unwrap(), Config::default());
-    assert_eq!(Config::default().poweroff, ["loginctl", "poweroff"]);
+    assert_eq!(Config::default().poweroff, ["systemctl", "poweroff"]);
     assert_eq!(
         Config::parse("reboot = [\"shutdown\", \"-r\", \"now\"]")
             .unwrap()
