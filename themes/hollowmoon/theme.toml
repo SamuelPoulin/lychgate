@@ -1,5 +1,5 @@
 #:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
-# A black hole in flat blocks of terminal color, after ly's. Light on the GPU.
+# A black hole in colored ASCII, after ly's. Light on the GPU.
 version = 1
 name = "Hollowmoon"
 
@@ -19,3 +19,8 @@ success = "fade"
 type = "shader"
 file = "hole.wgsl"
 
+[[layer]]
+type = "ascii"
+charset = " .·:-=+*oO0@"
+cell = 14
+under = 0
