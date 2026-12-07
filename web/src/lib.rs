@@ -20,7 +20,7 @@ static THEMES: [Dir; 2] = [
 ];
 /// The ascii layers' font when a theme names none: browsers don't share the system's.
 const MONO: &[u8] = include_bytes!("../assets/mono.ttf");
-pub const DEFAULT_THEME: &str = "hagstone";
+pub const DEFAULT_THEME: &str = "candlewake";
 
 /// Reads from the bundle, for `files::set_reader`.
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
