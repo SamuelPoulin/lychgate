@@ -1,8 +1,12 @@
 //! What the machine offers: desktop sessions, its name, and the last choice made.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
+#[cfg(unix)]
 use freedesktop_desktop_entry::DesktopEntry;
 
 /// The last choice, kept by the installed greeter (the `greeter` user has no home).
@@ -19,6 +23,7 @@ pub struct Session {
 }
 
 impl Session {
+    #[cfg(unix)]
     pub fn from_entry(entry: &DesktopEntry) -> Option<Session> {
         if entry.no_display() || entry.hidden() || entry.try_exec().is_some_and(|p| !installed(p)) {
             return None;
@@ -62,6 +67,7 @@ impl Session {
 }
 
 /// Whether `program` (a path, else a name on `PATH` or NixOS's) is an executable file.
+#[cfg(unix)]
 fn installed(program: &str) -> bool {
     let runs = |p: &Path| {
         p.metadata()
@@ -88,6 +94,7 @@ pub fn session_dirs() -> Vec<PathBuf> {
 }
 
 /// Sessions in `dirs`, the first of each id winning, sorted by name.
+#[cfg(unix)]
 pub fn sessions_in(dirs: &[PathBuf]) -> Vec<Session> {
     let mut out: Vec<Session> = Vec::new();
     for dir in dirs {
@@ -114,6 +121,7 @@ pub fn sessions_in(dirs: &[PathBuf]) -> Vec<Session> {
     out
 }
 
+#[cfg(unix)]
 pub fn sessions() -> Vec<Session> {
     sessions_in(&session_dirs())
 }

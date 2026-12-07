@@ -3,11 +3,11 @@
 
 use std::collections::HashMap;
 
+use crate::assets::{Atlas, Frames};
+use crate::layers::{BLIT, Pass};
+use crate::theme::{AsciiColor, Fit};
+use crate::uniforms::{self, LgSource, Lychgate, Place, rgba};
 use bytemuck::{Pod, Zeroable};
-use lychgate::assets::{Atlas, Frames};
-use lychgate::layers::{BLIT, Pass};
-use lychgate::theme::{AsciiColor, Fit};
-use lychgate::uniforms::{self, LgSource, Lychgate, Place, rgba};
 use rune::compose::Frame;
 use rune::wgpu;
 use rune::wgpu::util::DeviceExt;
@@ -26,6 +26,7 @@ pub struct Engine {
     blit_module: wgpu::ShaderModule,
     blit_layout: wgpu::BindGroupLayout,
     blit: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    place: wgpu::Buffer,
 }
 
 struct Canvas {
@@ -186,6 +187,7 @@ impl Engine {
             &[
                 entry(0, sampled(wgpu::TextureViewDimension::D2)),
                 entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(2, uniform()),
             ],
         );
         let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -201,6 +203,7 @@ impl Engine {
             blit_module,
             blit_layout,
             blit: HashMap::new(),
+            place: uniform_buffer(device, &Place::zeroed()),
         }
     }
 
@@ -253,6 +256,10 @@ impl Engine {
                         binding: 1,
                         resource: wgpu::BindingResource::Sampler(&self.sampler),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.place.as_entire_binding(),
+                    },
                 ],
             })
         };
@@ -298,7 +305,7 @@ impl Engine {
         let (device, queue, clear) = (f.device, f.queue, f.rt.clear_color());
         f.ui.set_fade_stops(f.rt.fade_stops());
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
-        let (module, layout, blit) = (&self.blit_module, &self.blit_layout, &mut self.blit);
+        let (module, layout, blit, place_buffer) = (&self.blit_module, &self.blit_layout, &mut self.blit, &self.place);
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
             if site.mark != BACKDROP {
                 return;
@@ -314,8 +321,9 @@ impl Engine {
                 blit.entry(site.format)
                     .or_insert_with(|| blit_pipeline(device, module, layout, site.format)),
             );
+            // There's one backdrop, so one place a frame.
+            queue.write_buffer(place_buffer, 0, bytemuck::bytes_of(&place));
             pass.set_bind_group(0, result, &[]);
-            pass.set_immediates(0, bytemuck::bytes_of(&place));
             pass.draw(0..4, 0..1);
         });
     }
@@ -391,7 +399,7 @@ fn blit_pipeline(
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: None,
         bind_group_layouts: &[Some(layout)],
-        immediate_size: size_of::<Place>() as u32,
+        immediate_size: 0,
     });
     pipeline(device, &layout, module, ("vs", "fs"), format, &[])
 }

@@ -1,0 +1,20 @@
+[package]
+name = "lychgate-web"
+version = "0.1.0"
+edition = "2024"
+description = "Lychgate's login screen in the browser, as a demo"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+lychgate = { path = ".." }
+include_dir = "0.7"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["Location", "Window"] }
+# The clock reads the browser's time zone.
+chrono = { version = "0.4", default-features = false, features = ["wasmbind"] }

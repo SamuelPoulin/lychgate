@@ -3,10 +3,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app;
 pub mod assets;
 pub mod config;
 pub mod cursor;
 mod error;
+pub mod files;
 pub mod greetd;
 pub mod keyboard;
 pub mod layers;

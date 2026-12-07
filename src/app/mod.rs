@@ -7,11 +7,15 @@ mod view;
 
 use std::time::Duration;
 
-use lychgate::config::Config;
-use lychgate::greetd::{Backend, Outcome};
-use lychgate::login::{Effect, Event, Pace, Screen};
-use lychgate::system::{self, Last, Session};
-use lychgate::{layers, theme};
+use crate::config::Config;
+use crate::greetd::{Backend, DEV_PASSWORD, Outcome};
+use crate::login::{Effect, Event, Pace, Screen};
+#[cfg(unix)]
+use crate::system;
+use crate::system::{Last, Session};
+#[cfg(unix)]
+use crate::theme;
+use crate::{files, layers};
 use rune::{App, AppSpec, Display, Key, KeyEvent, Latest, Live, TextEdit, Tx};
 use zeroize::Zeroizing;
 
@@ -40,19 +44,29 @@ pub struct State {
     answer: Latest<Outcome>,
 }
 
+/// What the machine offers the screen: from the system in `run`, made up by the web demo.
+pub struct Machine {
+    pub host: String,
+    pub sessions: Vec<Session>,
+    /// The user and session to start on.
+    pub last: Last,
+}
+
 impl State {
-    fn new(palette: view::Palette, config: Config, backend: Backend, animated: bool, notice: Option<String>) -> State {
-        let last = if backend.is_greetd() {
-            Last::load()
-        } else {
-            Last::default()
-        };
-        let sessions = system::sessions();
+    fn new(
+        palette: view::Palette,
+        config: Config,
+        backend: Backend,
+        machine: Machine,
+        animated: bool,
+        notice: Option<String>,
+    ) -> State {
+        let Machine { host, sessions, last } = machine;
         let session = last
             .session
             .and_then(|id| sessions.iter().position(|s| s.id == id))
             .unwrap_or(0);
-        let (mut user, mut host) = (last.user.unwrap_or_default(), system::hostname());
+        let (mut user, mut host) = (last.user.unwrap_or_default(), host);
         // Screenshots and videos are published: keep this machine's names out of them.
         if rune::is_headless() {
             (user, host) = ("ada".into(), "lychgate".into());
@@ -78,6 +92,11 @@ impl State {
             backend,
             answer: Latest::default(),
         }
+    }
+
+    /// The stand-in's password when greetd isn't running us, kept out of published screenshots.
+    pub fn hint(&self) -> Option<String> {
+        (!self.backend.is_greetd() && !rune::is_headless()).then(|| format!("password: {DEV_PASSWORD}"))
     }
 
     pub fn session_name(&self) -> &str {
@@ -243,6 +262,7 @@ const SCENES: &[Scene] = &[
     ("locks", |s| (s.caps_lock, s.num_lock) = (true, true)),
 ];
 
+#[cfg(unix)]
 fn init_logging(greeter: bool) {
     // greetd points the greeter's output at its VT, under cage: log to the journal instead.
     if greeter && let Ok(journal) = systemd_journal_logger::JournalLog::new() {
@@ -257,6 +277,7 @@ fn init_logging(greeter: bool) {
 
 /// Runs the login screen with the theme named, else the configured one. `rune_args` are
 /// Rune's flags, e.g. for headless snapshots.
+#[cfg(unix)]
 pub fn run(theme: Option<String>, rune_args: Vec<String>) -> anyhow::Result<()> {
     let backend = Backend::from_env();
     let greeter = backend.is_greetd();
@@ -268,11 +289,38 @@ pub fn run(theme: Option<String>, rune_args: Vec<String>) -> anyhow::Result<()> 
     let name = theme.as_deref().unwrap_or(&config.theme);
     let opened = layers::open(&theme::find(name), &config.params(name));
     let gpu = backdrop::gpu_ready();
-    let animated = gpu.is_ok() && opened.animated();
+    let machine = Machine {
+        host: system::hostname(),
+        sessions: system::sessions(),
+        last: if greeter { Last::load() } else { Last::default() },
+    };
+    start(config, backend, machine, opened, gpu, config_error)
+        // As the system greeter it is the whole screen; cage draws no title bar, so neither do we.
+        .window_options(rune::WindowOptions {
+            borderless: greeter,
+            ..Default::default()
+        })
+        .full_screen(greeter)
+        .args(rune_args)
+        .run();
+    Ok(())
+}
+
+/// The login screen, for `run` or an embedder to run. Without a `gpu` the theme is off. `notice`
+/// is a problem found before starting.
+pub fn start(
+    config: Config,
+    backend: Backend,
+    machine: Machine,
+    opened: layers::Opened,
+    gpu: bool,
+    notice: Option<String>,
+) -> App<State> {
+    let animated = gpu && opened.animated();
     let notices = [
         opened.error.map(|e| format!("theme: {e}")),
-        config_error,
-        gpu.as_ref().err().map(ToString::to_string),
+        notice,
+        (!gpu).then(|| "no GPU can draw themes here, so the theme is off".to_string()),
     ];
     for notice in notices.iter().flatten() {
         log::error!("{notice}");
@@ -293,7 +341,7 @@ pub fn run(theme: Option<String>, rune_args: Vec<String>) -> anyhow::Result<()> 
     };
     if let Some(font) = &theme.ui.font {
         let path = theme.path(&font.file);
-        match std::fs::read(&path) {
+        match files::read(&path) {
             // Rune keeps fonts for the life of the process.
             Ok(bytes) => {
                 spec.fonts = Box::leak(Box::new([&*bytes.leak()]));
@@ -309,23 +357,12 @@ pub fn run(theme: Option<String>, rune_args: Vec<String>) -> anyhow::Result<()> 
     let handle = app.handle();
     let place = move || handle.update(|s: &mut State, _| s.place(&rune::displays()));
     let app = app
-        .init(move || State::new(palette, config, backend, animated, notice))
+        .init(move || State::new(palette, config, backend, machine, animated, notice))
         .on_key_capture(on_key_capture)
         .on_ready({
             let place = place.clone();
             move |_| place()
         })
-        .on_displays(move |_, _| place())
-        // As the system greeter it is the whole screen; cage draws no title bar, so neither do we.
-        .window_options(rune::WindowOptions {
-            borderless: greeter,
-            ..Default::default()
-        })
-        .full_screen(greeter)
-        .args(rune_args);
-    match gpu {
-        Ok(()) => app.compositor(backdrop).run(),
-        Err(_) => app.run(),
-    }
-    Ok(())
+        .on_displays(move |_, _| place());
+    if gpu { app.compositor(backdrop) } else { app }
 }

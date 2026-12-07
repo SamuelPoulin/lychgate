@@ -1,11 +1,13 @@
 //! Pictures, GIFs and fonts: decoded, mipmapped and rasterized for the GPU.
 
+use std::io::Cursor;
 use std::path::Path;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use image::{AnimationDecoder, ImageDecoder};
 
 use crate::error::{Error, Result, io};
+use crate::files;
 
 /// Frames past this are refused; trim or shorten the GIF.
 pub const MAX_FRAMES: usize = 256;
@@ -43,8 +45,8 @@ impl Frames {
             }
             Ok((width, height))
         };
-        let reader = image::ImageReader::open(path)
-            .map_err(io(path))?
+        let bytes = files::read(path).map_err(io(path))?;
+        let reader = image::ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .map_err(io(path))?;
         if reader.format() != Some(image::ImageFormat::Gif) {
@@ -189,14 +191,23 @@ impl Atlas {
 }
 
 pub fn load_font(path: &Path) -> Result<FontVec> {
-    let bytes = std::fs::read(path).map_err(io(path))?;
+    let bytes = files::read(path).map_err(io(path))?;
     FontVec::try_from_vec(bytes).map_err(|e| Error::File {
         path: path.into(),
         reason: e.to_string(),
     })
 }
 
+/// Without system fonts, the monospace font is this file, which the embedder bundles.
+pub const BUNDLED_MONO: &str = "mono.ttf";
+
+#[cfg(not(unix))]
+pub fn system_mono() -> Result<FontVec> {
+    load_font(Path::new(BUNDLED_MONO)).map_err(|_| Error::NoMonospace)
+}
+
 /// The system's default monospace font.
+#[cfg(unix)]
 pub fn system_mono() -> Result<FontVec> {
     let mut fonts = fontique::Collection::new(fontique::CollectionOptions {
         shared: false,
