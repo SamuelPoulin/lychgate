@@ -78,7 +78,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .color(ui.text)
             .caret_color(ui.accent)
             .caret_style(block)
-            .cursor(Cursor::Default)
+            .cursor(Cursor::Hidden)
     };
 
     let session = row()
@@ -186,10 +186,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
     }
 
+    // Nothing here is clicked, but moving the mouse still wakes the screen.
     let mut root = col()
         .w_full()
         .h_full()
-        .cursor(Cursor::Default)
+        .cursor(Cursor::Hidden)
+        .on_pointer_move_local(|s: &mut State, _, tx: &mut Tx| {
+            if s.wake(tx) == Pace::Live {
+                tx.live_only();
+            }
+        })
         .child(
             effect(BACKDROP)
                 .key("backdrop")

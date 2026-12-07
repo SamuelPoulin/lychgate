@@ -5,7 +5,7 @@ use crate::greetd::Outcome;
 
 /// Seconds the success effect plays before the greeter hands over to the session.
 pub const HANDOVER: f64 = 1.6;
-/// Seconds without a key before the theme holds still, then before the screen goes black.
+/// Seconds without input before the theme holds still, then before the screen goes black.
 pub const STILL_AFTER: f64 = 60.0;
 pub const BLANK_AFTER: f64 = 300.0;
 /// Frame rates for theme animation and for the pass/fail effects.
@@ -37,8 +37,8 @@ pub enum Pace {
 pub enum Event {
     /// Time passed; seconds since start.
     Tick(f64),
-    /// Any key, at that time.
-    Key(f64),
+    /// Any key or mouse movement, at that time.
+    Input(f64),
     /// The password changed.
     Typed,
     Submit,
@@ -95,7 +95,7 @@ impl Screen {
         match event {
             Event::Tick(t) => return self.tick(t),
             // Ticks stop while the screen rests: catch up, so the theme's clock doesn't count the rest.
-            Event::Key(t) => {
+            Event::Input(t) => {
                 self.now = self.now.max(t);
                 self.active_at = t;
             }
@@ -205,7 +205,7 @@ impl Screen {
     }
 
     /// Seconds to sleep while nothing moves: until the clock turns over (`to_minute`) or the pace
-    /// drops. None once the screen is blank, until a key.
+    /// drops. None once the screen is blank, until input.
     pub fn rest(&self, to_minute: f64) -> Option<f64> {
         let idle = self.now - self.active_at;
         let next = match self.pace() {
