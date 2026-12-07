@@ -1,6 +1,7 @@
 //! What the machine offers: desktop sessions, its name, and the last choice made.
 
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 use freedesktop_desktop_entry::DesktopEntry;
 
@@ -19,7 +20,7 @@ pub struct Session {
 
 impl Session {
     pub fn from_entry(entry: &DesktopEntry) -> Option<Session> {
-        if entry.no_display() || entry.hidden() {
+        if entry.no_display() || entry.hidden() || entry.try_exec().is_some_and(|p| !installed(p)) {
             return None;
         }
         Some(Session {
@@ -58,6 +59,21 @@ impl Session {
         }
         env
     }
+}
+
+/// Whether `program` (a path, else a name on `PATH` or NixOS's) is an executable file.
+fn installed(program: &str) -> bool {
+    let runs = |p: &Path| {
+        p.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    if program.contains('/') {
+        return runs(Path::new(program));
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain([PathBuf::from("/run/current-system/sw/bin")])
+        .any(|dir| runs(&dir.join(program)))
 }
 
 /// Where `wayland-sessions` folders are: `$XDG_DATA_DIRS`, then NixOS's.

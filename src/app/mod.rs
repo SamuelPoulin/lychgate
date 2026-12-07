@@ -95,6 +95,10 @@ impl State {
         if self.password.text.is_empty() {
             return;
         }
+        if self.login.text.trim().is_empty() {
+            tx.focus(view::LOGIN, true);
+            return;
+        }
         if self.sessions.is_empty() {
             self.notice = Some("no sessions in wayland-sessions".into());
             return;
@@ -111,6 +115,7 @@ impl State {
                     log::warn!("{notice}");
                     self.notice = Some(notice);
                 }
+                Effect::ClearNotice => self.notice = None,
                 Effect::Quit => tx.quit(),
             }
         }

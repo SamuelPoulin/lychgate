@@ -21,6 +21,7 @@ fn a_failure_to_log_in_says_why() {
     s.step(Event::Submit);
     let effects = s.step(Event::Answer(Outcome::Failed("greetd: gone".into())));
     assert_eq!(effects, [Effect::ClearPassword, Effect::Notice("greetd: gone".into())]);
+    assert_eq!(s.step(Event::Typed), [Effect::ClearNotice], "typing again clears it");
 }
 
 #[test]

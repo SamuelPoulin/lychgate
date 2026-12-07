@@ -3,7 +3,7 @@ use lychgate::keyboard::Keymap;
 use lychgate::system::{self, Last};
 
 #[test]
-fn sessions_skip_hidden_and_broken_ones_and_the_first_of_an_id_wins() {
+fn sessions_skip_hidden_broken_and_uninstalled_ones_and_the_first_of_an_id_wins() {
     let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
     let write = |dir: usize, file: &str, entry: &str| {
         std::fs::write(dirs[dir].path().join(file), format!("[Desktop Entry]\n{entry}")).unwrap();
@@ -11,12 +11,13 @@ fn sessions_skip_hidden_and_broken_ones_and_the_first_of_an_id_wins() {
     write(0, "sway.desktop", "Name=Sway\nExec=sway\n");
     write(0, "hidden.desktop", "Name=Hidden\nExec=x\nNoDisplay=true\n");
     write(0, "broken.desktop", "Name=Broken\n");
+    write(0, "gone.desktop", "Name=Gone\nExec=x\nTryExec=/nonexistent/x\n");
     write(0, "notes.txt", "Name=Notes\nExec=x\n");
     write(1, "sway.desktop", "Name=Other Sway\nExec=sway2\n");
     write(
         1,
         "gnome.desktop",
-        "Name=GNOME\nExec=gnome-session\nDesktopNames=GNOME;\n",
+        "Name=GNOME\nExec=gnome-session\nTryExec=/bin/sh\nDesktopNames=GNOME;\n",
     );
     let sessions = system::sessions_in(&dirs.each_ref().map(|d| d.path().to_path_buf()));
     let found: Vec<_> = sessions

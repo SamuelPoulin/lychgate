@@ -51,6 +51,7 @@ pub enum Effect {
     Login,
     ClearPassword,
     Notice(String),
+    ClearNotice,
     /// Hand over to the session.
     Quit,
 }
@@ -103,6 +104,7 @@ impl Screen {
                 if let Phase::Failed { .. } = self.phase {
                     self.phase = Phase::Idle
                 }
+                return vec![Effect::ClearNotice];
             }
             Event::Submit if matches!(self.phase, Phase::Idle | Phase::Failed { .. }) => {
                 self.phase = Phase::Checking;
