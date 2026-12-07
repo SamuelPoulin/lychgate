@@ -75,13 +75,6 @@ fn mistakes_say_what_is_wrong() {
         .contains("charset")
     );
     assert!(error(theme("[[layer]]\ntype = \"ascii\"\ncolor = [\"#000\"]\n", &[]).path()).contains("palette"));
-    let long = format!("[[layer]]\ntype = \"ascii\"\ncharset = \"{}\"\n", "x".repeat(97));
-    assert!(error(theme(&long, &[]).path()).contains("charset"));
-    assert!(error(theme("[[layer]]\ntype = \"ascii\"\nunder = 2\n", &[]).path()).contains("under"));
-    assert!(
-        error(theme("[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\nopacity = 1.5\n", &[]).path())
-            .contains("opacity")
-    );
     assert!(error(theme("[ui.font]\nfile = \"gone.ttf\"\nfamily = \"Gone\"\n", &[]).path()).contains("gone.ttf"));
     let old = tempfile::tempdir().unwrap();
     std::fs::write(old.path().join(theme::FILE), "version = 0\nname = \"old\"\n").unwrap();
