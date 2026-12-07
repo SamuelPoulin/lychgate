@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use lychgate::config::Config;
 use lychgate::greetd::{Backend, Outcome};
-use lychgate::login::{Effect, Event, Screen};
+use lychgate::login::{Effect, Event, Pace, Screen};
 use lychgate::system::{self, Last, Session};
 use lychgate::{layers, theme};
 use rune::{App, AppSpec, Display, Key, KeyEvent, Latest, Live, TextEdit, Tx};
@@ -139,6 +139,14 @@ impl State {
         });
     }
 
+    /// A key or the mouse counts as someone being there. Returns the pace it woke from.
+    pub fn wake(&mut self, tx: &mut Tx) -> Pace {
+        let pace = self.screen.pace();
+        // After minutes of black screen, the last frame's time is long gone: use the clock's.
+        self.step(Event::Input(tx.clock()), tx);
+        pace
+    }
+
     /// The form goes on the primary monitor, else the first; the backdrop covers them all.
     fn place(&mut self, displays: &[Display]) {
         let Some(main) = displays.iter().find(|d| d.primary).or(displays.first()) else {
@@ -203,11 +211,9 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Any key counts as someone being there; function keys work from anywhere, as in ly.
+/// Function keys work from anywhere, as in ly.
 fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    let blank = s.screen.pace() == lychgate::login::Pace::Blank;
-    // After minutes of black screen, the last frame's time is long gone: use the clock's.
-    s.step(Event::Key(tx.clock()), tx);
+    let blank = s.wake(tx) == Pace::Blank;
     let cmd = match key.key {
         Key::Function(1) => &s.config.poweroff,
         Key::Function(2) => &s.config.reboot,

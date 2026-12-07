@@ -64,7 +64,7 @@ fn the_screen_rests_when_left_alone() {
     s.step(Event::Tick(BLANK_AFTER));
     assert_eq!((s.pace(), s.rest(30.0)), (Pace::Blank, None));
 
-    s.step(Event::Key(BLANK_AFTER + 1000.0));
+    s.step(Event::Input(BLANK_AFTER + 1000.0));
     assert_eq!(s.pace(), Pace::Live);
     s.step(Event::Tick(BLANK_AFTER + 1000.5));
     assert!(
