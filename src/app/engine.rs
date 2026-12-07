@@ -343,20 +343,25 @@ fn pipeline(
     module: &wgpu::ShaderModule,
     (vs, fs): (&str, &str),
     format: wgpu::TextureFormat,
+    constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
+    let compilation_options = wgpu::PipelineCompilationOptions {
+        constants,
+        ..Default::default()
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("lychgate"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
             entry_point: Some(vs),
-            compilation_options: Default::default(),
+            compilation_options: compilation_options.clone(),
             buffers: &[],
         },
         fragment: Some(wgpu::FragmentState {
             module,
             entry_point: Some(fs),
-            compilation_options: Default::default(),
+            compilation_options: compilation_options.clone(),
             targets: &[Some(format.into())],
         }),
         primitive: wgpu::PrimitiveState {
@@ -381,7 +386,7 @@ fn blit_pipeline(
         bind_group_layouts: &[Some(layout)],
         immediate_size: size_of::<Place>() as u32,
     });
-    pipeline(device, &layout, module, ("vs", "fs"), format)
+    pipeline(device, &layout, module, ("vs", "fs"), format, &[])
 }
 
 impl GpuPass {
@@ -396,6 +401,7 @@ impl GpuPass {
             label: Some(&pass.label),
             source: wgpu::ShaderSource::Wgsl(pass.wgsl().into()),
         });
+        let constants: Vec<_> = pass.constants.iter().map(|(n, v)| (n.as_str(), *v)).collect();
         let blank = Frames::blank();
         let frames = pass.source.as_ref().unwrap_or(&blank);
         let atlas = Atlas {
@@ -416,7 +422,7 @@ impl GpuPass {
         let atlas = (0, upload_atlas(device, queue, &atlas));
         let group = bind_source(device, source_layout, &source, &source_params, &atlas.1, &ascii_params);
         GpuPass {
-            pipeline: pipeline(device, layout, &module, ("lg_vs", "lg_fs"), CANVAS),
+            pipeline: pipeline(device, layout, &module, ("lg_vs", "lg_fs"), CANVAS, &constants),
             globals: uniform_buffer(device, &Lychgate::default()),
             source,
             source_size: [frames.width, frames.height],

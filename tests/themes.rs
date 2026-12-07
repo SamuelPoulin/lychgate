@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use lychgate::config::{Config, Params};
 use lychgate::layers;
 use lychgate::theme::{self, Effects, Fail, Success, Theme};
 use tempfile::TempDir;
@@ -19,7 +20,10 @@ fn theme(toml: &str, files: &[(&str, &str)]) -> TempDir {
 }
 
 fn error(dir: &Path) -> String {
-    layers::load(dir).err().expect("the theme is refused").to_string()
+    layers::load(dir, &Params::new())
+        .err()
+        .expect("the theme is refused")
+        .to_string()
 }
 
 #[test]
@@ -29,7 +33,7 @@ fn every_bundled_theme_loads() {
         .flatten()
         .filter(|e| e.path().is_dir())
     {
-        layers::load(&dir.path()).unwrap_or_else(|e| panic!("{}: {e}", dir.path().display()));
+        layers::load(&dir.path(), &Params::new()).unwrap_or_else(|e| panic!("{}: {e}", dir.path().display()));
     }
 }
 
@@ -38,7 +42,7 @@ fn a_new_theme_loads() {
     let dir = tempfile::tempdir().unwrap();
     let new = dir.path().join("mine");
     theme::copy(&theme::find("rushlight"), &new).unwrap();
-    layers::load(&new).unwrap();
+    layers::load(&new, &Params::new()).unwrap();
     assert!(
         theme::copy(&theme::find("rushlight"), &new).is_err(),
         "it won't overwrite"
@@ -92,9 +96,29 @@ fn a_broken_theme_falls_back_and_says_why() {
         "[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\n",
         &[("bg.wgsl", "fn shade() {}")],
     );
-    let opened = layers::open(dir.path());
+    let opened = layers::open(dir.path(), &Params::new());
     assert_eq!(opened.theme.name, "fallback");
     assert!(opened.error.unwrap().to_string().contains("bg.wgsl"));
+}
+
+#[test]
+fn params_set_a_shaders_overrides_and_must_suit_them() {
+    let wgsl = "override SIZE: f32 = 1.0;\noverride COUNT: u32 = 1u;\n\
+        fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> { return vec4<f32>(SIZE * f32(COUNT)); }\n";
+    let dir = theme(
+        "[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\n",
+        &[("bg.wgsl", wgsl)],
+    );
+    let load = |toml: &str| {
+        let params = Config::parse(&format!("[params.test]\n{toml}")).unwrap().params("test");
+        layers::load(dir.path(), &params).map(|(_, passes)| passes)
+    };
+    assert_eq!(load("SIZE = 2").unwrap()[0].constants, [("SIZE".to_string(), 2.0)]);
+    assert!(load("").unwrap()[0].constants.is_empty());
+    let unknown = load("SIZ = 2").err().unwrap().to_string();
+    assert!(unknown.contains("override SIZ"), "{unknown}");
+    let unfit = load("COUNT = -1").err().unwrap().to_string();
+    assert!(unfit.starts_with("layer 1: bg.wgsl: params:"), "{unfit}");
 }
 
 #[test]

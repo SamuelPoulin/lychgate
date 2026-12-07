@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
+use lychgate::config::Config;
 use lychgate::{keyboard, layers, theme};
 
 #[derive(Parser)]
@@ -27,7 +28,7 @@ struct Cli {
 enum Command {
     /// Run as greetd's greeter: in cage, with the system's keyboard layout.
     Greet,
-    /// Check a theme: its config, files and shaders.
+    /// Check a theme: its config, files and shaders, with its params from /etc/lychgate/config.toml.
     Check { theme: String },
     /// Start a theme in DIR, as a copy of a bundled one.
     New { dir: PathBuf },
@@ -52,7 +53,8 @@ fn main() -> anyhow::Result<()> {
             Err(err).context("starting cage")
         }
         Some(Command::Check { theme }) => {
-            let (theme, passes) = layers::load(&theme::find(&theme))?;
+            let params = Config::load()?.params(&theme);
+            let (theme, passes) = layers::load(&theme::find(&theme), &params)?;
             println!("{}: ok ({} layers)", theme.name, passes.len());
             Ok(())
         }

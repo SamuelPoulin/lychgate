@@ -15,7 +15,7 @@ bytemuck = { version = "1.25", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
-naga = { version = "~30.0.1", default-features = false, features = ["wgsl-in"] }
+naga = { version = "~30.0.1", default-features = false, features = ["wgsl-in", "spv-out"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

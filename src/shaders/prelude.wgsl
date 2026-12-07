@@ -5,6 +5,9 @@
 // called for each pixel: uv is 0..1 from the top-left, px the same in pixels. Return straight
 // alpha in sRGB: layers blend in sRGB, as Shadertoy-style shaders expect. This is theme format
 // version 1.
+//
+// A shader's `override` constants are its theme's settings, set in /etc/lychgate/config.toml
+// under `[params.<theme>]`.
 
 struct Lychgate {
     field: vec4<f32>,      // the password field in pixels: x, y, width, height
