@@ -93,7 +93,11 @@ impl Screen {
     pub fn step(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Tick(t) => return self.tick(t),
-            Event::Key(t) => self.active_at = t,
+            // Ticks stop while the screen rests: catch up, so the theme's clock doesn't count the rest.
+            Event::Key(t) => {
+                self.now = self.now.max(t);
+                self.active_at = t;
+            }
             Event::Typed => {
                 self.typed_at = self.now;
                 if let Phase::Failed { .. } = self.phase {

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use lychgate::assets::{Frames, MAX_FRAMES, MAX_SIDE};
 use lychgate::config::{Config, Params};
 use lychgate::layers;
 use lychgate::theme::{self, Effects, Fail, Success, Theme};
@@ -74,6 +75,14 @@ fn mistakes_say_what_is_wrong() {
         .contains("charset")
     );
     assert!(error(theme("[[layer]]\ntype = \"ascii\"\ncolor = [\"#000\"]\n", &[]).path()).contains("palette"));
+    let long = format!("[[layer]]\ntype = \"ascii\"\ncharset = \"{}\"\n", "x".repeat(97));
+    assert!(error(theme(&long, &[]).path()).contains("charset"));
+    assert!(error(theme("[[layer]]\ntype = \"ascii\"\nunder = 2\n", &[]).path()).contains("under"));
+    assert!(
+        error(theme("[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\nopacity = 1.5\n", &[]).path())
+            .contains("opacity")
+    );
+    assert!(error(theme("[ui.font]\nfile = \"gone.ttf\"\nfamily = \"Gone\"\n", &[]).path()).contains("gone.ttf"));
     let old = tempfile::tempdir().unwrap();
     std::fs::write(old.path().join(theme::FILE), "version = 0\nname = \"old\"\n").unwrap();
     assert!(error(old.path()).contains("version 0"));
@@ -146,8 +155,26 @@ fn the_published_schema_is_current() {
 }
 
 #[test]
+fn oversized_pictures_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let wide = dir.path().join("wide.png");
+    image::RgbaImage::new(MAX_SIDE + 1, 1).save(&wide).unwrap();
+    let err = Frames::load(&wide).err().unwrap().to_string();
+    assert!(err.contains("larger than"), "{err}");
+
+    let long = dir.path().join("long.gif");
+    let mut gif = image::codecs::gif::GifEncoder::new(std::fs::File::create(&long).unwrap());
+    let frames = (0..=MAX_FRAMES)
+        .map(|i| image::Frame::new(image::RgbaImage::from_pixel(1, 1, image::Rgba([i as u8, 0, 0, 255]))));
+    gif.encode_frames(frames).unwrap();
+    drop(gif);
+    let err = Frames::load(&long).err().unwrap().to_string();
+    assert!(err.contains("frames"), "{err}");
+}
+
+#[test]
 fn gif_frames_follow_their_delays_and_loop() {
-    let f = lychgate::assets::Frames {
+    let f = Frames {
         width: 1,
         height: 1,
         frames: vec![vec![0; 4]; 2],

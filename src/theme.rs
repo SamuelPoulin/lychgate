@@ -10,6 +10,7 @@ use crate::error::{Error, Result, io};
 pub const FILE: &str = "theme.toml";
 pub const VERSION: u32 = 1;
 pub const MAX_PALETTE: usize = 8;
+pub const MAX_CHARSET: usize = 96;
 
 /// Where a theme's name is looked up: the repo's while developing, the system's own, then the
 /// bundled ones.
@@ -164,6 +165,7 @@ pub struct Ascii {
     pub opacity: f32,
     /// Characters from dark to bright.
     #[serde(default = "charset")]
+    #[schemars(length(min = 2, max = 96))]
     pub charset: String,
     /// Character height in points.
     #[serde(default = "cell")]
@@ -271,13 +273,22 @@ impl Theme {
             ));
         }
         for (i, layer) in self.layers.iter().enumerate() {
-            let Layer::Ascii(a) = layer else { continue };
             let at = |e: &str| invalid(format!("layer {}: {e}", i + 1));
-            if a.charset.chars().count() < 2 {
-                return at("charset needs at least 2 characters");
+            let (Layer::Image(Image { opacity, .. })
+            | Layer::Shader(Shader { opacity, .. })
+            | Layer::Ascii(Ascii { opacity, .. })) = layer;
+            if !(0.0..=1.0).contains(opacity) {
+                return at("opacity must be 0 to 1");
+            }
+            let Layer::Ascii(a) = layer else { continue };
+            if !(2..=MAX_CHARSET).contains(&a.charset.chars().count()) {
+                return at(&format!("charset has 2 to {MAX_CHARSET} characters"));
             }
             if !(4.0..=96.0).contains(&a.cell) {
                 return at("cell must be 4 to 96");
+            }
+            if a.under.is_some_and(|u| !(0.0..=1.0).contains(&u)) {
+                return at("under must be 0 to 1");
             }
             if let Some(AsciiColor::Palette(p)) = &a.color
                 && !(2..=MAX_PALETTE).contains(&p.len())

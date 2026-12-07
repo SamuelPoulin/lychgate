@@ -71,7 +71,12 @@ impl Backend {
             .output()
             .map_err(|e| fail(e.to_string()))?;
         if !out.status.success() {
-            return Err(fail(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(fail(if stderr.is_empty() {
+                out.status.to_string()
+            } else {
+                stderr
+            }));
         }
         Ok(())
     }

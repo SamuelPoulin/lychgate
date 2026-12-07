@@ -187,7 +187,9 @@
             "charset": {
               "description": "Characters from dark to bright.",
               "type": "string",
-              "default": " .:-=+*#%@"
+              "default": " .:-=+*#%@",
+              "maxLength": 96,
+              "minLength": 2
             },
             "color": {
               "description": "One color or a palette from dark to bright. Default: the picture's own colors.",

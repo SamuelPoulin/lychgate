@@ -106,10 +106,7 @@ impl Pass {
                     color: l.color.clone(),
                     edges: l.edges,
                     below: source.is_none(),
-                    under: l
-                        .under
-                        .unwrap_or(if source.is_some() { 1.0 } else { 0.0 })
-                        .clamp(0.0, 1.0),
+                    under: l.under.unwrap_or(if source.is_some() { 1.0 } else { 0.0 }),
                 };
                 Pass {
                     animated: source.as_ref().is_some_and(Frames::animated),
@@ -129,10 +126,7 @@ impl Pass {
             .filter_map(|name| params.get(name).map(|v| (name.clone(), *v)))
             .collect();
         pass.check_constants(&module, &info)?;
-        Ok(Pass {
-            opacity: pass.opacity.clamp(0.0, 1.0),
-            ..pass
-        })
+        Ok(pass)
     }
 
     /// Parses and validates the WGSL as the GPU will see it.
@@ -204,6 +198,9 @@ pub fn effects(theme: &Theme) -> Vec<Pass> {
 /// The theme at `dir` and its layers with `params` set, or why it can't show.
 pub fn load(dir: &Path, params: &Params) -> Result<(Theme, Vec<Pass>)> {
     let theme = Theme::load(dir)?;
+    if let Some(font) = &theme.ui.font {
+        assets::load_font(&theme.path(&font.file)).map_err(|e| Error::Theme(format!("ui.font: {e}")))?;
+    }
     let passes = theme
         .layers
         .iter()

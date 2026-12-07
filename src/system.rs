@@ -103,7 +103,9 @@ pub fn sessions() -> Vec<Session> {
 }
 
 pub fn hostname() -> String {
-    std::fs::read_to_string("/etc/hostname")
+    ["/proc/sys/kernel/hostname", "/etc/hostname"]
+        .iter()
+        .find_map(|f| std::fs::read_to_string(f).ok())
         .map(|h| h.trim().to_string())
         .unwrap_or_default()
 }
