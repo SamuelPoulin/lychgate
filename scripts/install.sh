@@ -33,4 +33,6 @@ if ! grep -qs pam_gnome_keyring "$pam"; then
         "$pam"
 fi
 
+# Flush to disk now: a hard reset soon after can otherwise leave the greeter empty and unbootable.
+sync
 echo "installed. to switch: sudo systemctl disable <current display manager> && sudo systemctl enable greetd"
