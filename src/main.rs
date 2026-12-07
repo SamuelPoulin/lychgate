@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use lychgate::config::Config;
-use lychgate::{keyboard, layers, theme};
+use lychgate::{cursor, keyboard, layers, theme};
 
 #[derive(Parser)]
 #[command(version, about, args_conflicts_with_subcommands = true)]
@@ -45,10 +45,14 @@ fn main() -> anyhow::Result<()> {
         None => app::run(cli.theme, cli.rune),
         Some(Command::Greet) => {
             let me = std::env::current_exe().context("finding lychgate")?;
+            let runtime = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+            let cursors = runtime.join("lychgate-cursors");
+            cursor::write(&cursors).context("writing the invisible cursor")?;
             let err = std::process::Command::new("cage")
                 .args(["-s", "--"])
                 .arg(me)
                 .envs(keyboard::Keymap::system().env())
+                .env("XCURSOR_PATH", &cursors)
                 .exec();
             Err(err).context("starting cage")
         }
