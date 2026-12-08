@@ -15,6 +15,7 @@ Overview and install: `README.md`.
 - `cargo fmt` and `cargo clippy --all-targets -- -D warnings`: checked in CI.
 - Themes: `lychgate new <dir>`, `lychgate check <dir>`, and snapshots via `cargo run -- --theme <dir> --snap out.png --scene fail --at 0.2 --size 1280x800` (scenes: `typing`, `fail`, `success`, `locks`).
 - Re-render gallery WebPs after visual changes: `scripts/previews.sh` (writes `docs/gallery/*.webp`, shown in `README.md` and `docs/themes.md`).
+- Brand art: `python3 scripts/brand.py` redraws `docs/brand/*.svg` (README banner, portfolio slides) from Candlewake's shader math.
 
 ## Notes
 
