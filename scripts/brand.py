@@ -17,10 +17,7 @@ OUT = Path(__file__).resolve().parent.parent / "docs" / "brand"
 
 BG = "#050304"
 BONE = "#e6d8bf"
-INK = "#1c1411"
-INK_AMBER = "#b0761a"
-INK_EMBER = "#b8321f"
-SEPIA = [(0.0, "#d6ad62"), (0.35, "#b0761a"), (0.7, "#7a3510"), (1.0, "#2a140c")]
+GOLD = "#d6ad62"
 
 CHARSET = " .,:;i1tfLCG08@"
 TAGLINE = "a small gate before your desktop"
@@ -183,24 +180,9 @@ def vignette(rgb, ragged):
 # ASCII, as src/shaders/ascii.wgsl draws it
 
 
-def sepia(hot):
-    """Brightness to ink for a light page: faint cells pale gold, dense ones dark brown."""
-    stops = [(t, np.array([int(c[i : i + 2], 16) for i in (1, 3, 5)], float)) for t, c in SEPIA]
-
-    def color(l):
-        if l > 0.88 and hot:
-            return hot
-        q = round(l * 12) / 12
-        for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
-            if q <= t1:
-                return "#%02x%02x%02x" % tuple(int(x) for x in c0 + (c1 - c0) * (q - t0) / (t1 - t0))
-
-    return color
-
-
-def ascii_art(rgb, y0, cw, ch, min_l, color=None):
+def ascii_art(rgb, y0, cw, ch, min_l):
     """rgb: (3, rows, cols) in 0..1. Returns (defs, body): one glyph path per character, reused.
-    Without color, cells keep their hue like the theme; with it, brightness picks the ink."""
+    Cells keep their hue, like the theme."""
     n = len(CHARSET)
     l = np.clip(rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114, 0, 1)
     idx = np.minimum((l * n).astype(int), n - 1)
@@ -210,17 +192,13 @@ def ascii_art(rgb, y0, cw, ch, min_l, color=None):
         d, adv = MONO.glyph(c, size)
         defs.append(f'<path id="g{i}" d="{d}" transform="translate({num((cw - adv) / 2)} {num(ch * 0.76)})"/>')
     tint = rgb / np.maximum(rgb.max(axis=0), 1e-4) * (0.55 + 0.45 * np.sqrt(l))
-    ln = l / max(l.max(), 1e-4)
     groups = {}
     rows, cols = l.shape
     for r in range(rows):
         for c in range(cols):
             if idx[r, c] == 0 or l[r, c] < min_l:
                 continue
-            if color:
-                fill = color(ln[r, c])
-            else:
-                fill = "#%02x%02x%02x" % tuple(int(v * 255) for v in np.round(np.clip(tint[:, r, c], 0, 1) * 12) / 12)
+            fill = "#%02x%02x%02x" % tuple(int(v * 255) for v in np.round(np.clip(tint[:, r, c], 0, 1) * 12) / 12)
             groups.setdefault(fill, []).append(f'<use href="#g{idx[r, c]}" x="{num(c * cw)}" y="{num(y0 + r * ch)}"/>')
     return "".join(defs), "".join(f'<g fill="{f}">{"".join(u)}</g>' for f, u in groups.items())
 
@@ -240,23 +218,25 @@ def banner():
     return svg(W, H, body, defs)
 
 
-# Slides fill the 300px-wide project cards on samuelpoulin.ca at 300x500, drawn at 2x.
+# Slides fill the 300px-wide project cards on samuelpoulin.ca at 300x500, drawn at 2x. They bring
+# their own background, since the site shows the same image in light and dark mode.
 W, H = 600, 1000
+PAGE = f'<rect width="{W}" height="{H}" fill="{BG}"/>'
 
 
 def slide_candle():
     top, cols, rows = 840, 84, 66
-    defs, art = ascii_art(candle(cols, rows, W / top, t=2.0), 0, W / cols, top / rows, 0.1, sepia(INK_EMBER))
-    name = PLEX.path("lychgate", 72, W / 2, 918, INK, "middle", 2.88) + RUNIC.path(RUNES, 22, W / 2, 968, INK_AMBER, "middle", 6.6)
-    return svg(W, H, art + name, defs, 0.5)
+    defs, art = ascii_art(candle(cols, rows, W / top, t=2.0), 0, W / cols, top / rows, 0.1)
+    name = PLEX.path("lychgate", 72, W / 2, 918, BONE, "middle", 2.88) + RUNIC.path(RUNES, 22, W / 2, 968, GOLD, "middle", 6.6)
+    return svg(W, H, PAGE + art + name, defs, 0.5)
 
 
 def slide_scene():
     art_h, cols, rows = 800, 84, 64
     rgb = vignette(candlewake(cols, rows, W / art_h, t=4.0, chars=6, ward_r=0.33, smoke_k=1.0), ragged=0.3)
-    defs, art = ascii_art(rgb, 20, W / cols, art_h / rows, 0.04, sepia(None))
-    name = PLEX.path("lychgate", 72, W / 2, 900, INK, "middle", 2.88) + MONO.path(TAGLINE, 17, W / 2, 945, "#6b5d50", "middle")
-    return svg(W, H, art + name, defs, 0.5)
+    defs, art = ascii_art(rgb, 20, W / cols, art_h / rows, 0.04)
+    name = PLEX.path("lychgate", 72, W / 2, 900, BONE, "middle", 2.88) + MONO.path(TAGLINE, 17, W / 2, 945, "#e6d8bfa0", "middle")
+    return svg(W, H, PAGE + art + name, defs, 0.5)
 
 
 if __name__ == "__main__":
