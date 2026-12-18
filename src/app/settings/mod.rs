@@ -157,6 +157,8 @@ pub struct State {
     /// Glass with rounded corners whatever the desktop: `--glass`, for screenshots of the window
     /// as GNOME shows it, its blur behind it.
     pub glass: bool,
+    /// Your installed themes taken off the list, for Apply to remove.
+    pub removed: Vec<String>,
     pub builder: Option<Builder>,
     pub new_name: TextEdit,
     /// The stage's size as laid out: the preview fits in it.
@@ -226,9 +228,11 @@ impl State {
         self.draft.params.get(id).is_some_and(|p| p.contains_key(&o.name))
     }
 
-    /// How many things Apply would change: values in config.toml, and themes made or changed.
+    /// How many things Apply would change: values in config.toml, and themes made, changed or
+    /// removed.
     pub fn changes(&self) -> usize {
-        changes(&self.applied, &self.draft) + self.themes.iter().filter(|e| e.staged.is_some()).count()
+        let staged = self.themes.iter().filter(|e| e.staged.is_some()).count();
+        changes(&self.applied, &self.draft) + staged + self.removed.len()
     }
 
     pub fn select(&mut self, i: usize) {
@@ -280,10 +284,35 @@ impl State {
         }
     }
 
-    /// Forgets every change: config.toml's values, and the themes made or changed here.
+    /// Takes the chosen theme, one of yours, off the list: one made here is gone at once, an
+    /// installed one is removed by Apply, and Revert brings it back. The login screen's theme
+    /// becomes the installed one, or the first, if it was this one.
+    pub fn remove(&mut self) {
+        if self.entry().origin != Origin::Yours || self.themes.len() < 2 {
+            return;
+        }
+        let e = self.themes.remove(self.selected);
+        if e.staged.is_some() {
+            let _ = fs::remove_dir_all(&e.dir);
+        }
+        if e.staged != Some(Staged::New) {
+            self.removed.push(e.id.clone());
+        }
+        self.draft.params.remove(&e.id);
+        let i = self.themes.iter().position(|t| t.id == self.applied.theme);
+        self.select(i.unwrap_or(0));
+    }
+
+    /// Forgets every change: config.toml's values, and the themes made, changed or removed here.
     pub fn revert(&mut self) {
         self.draft = self.applied.clone();
         self.themes.retain(|e| e.staged != Some(Staged::New));
+        for id in std::mem::take(&mut self.removed) {
+            let e = Entry::load(id.clone(), yours().join(id), Origin::Yours);
+            fill_stills([&e]);
+            self.themes.push(e);
+        }
+        sort(&mut self.themes);
         self.unstage();
         let i = self.themes.iter().position(|e| e.id == self.draft.theme);
         self.select(i.unwrap_or(0));
@@ -334,13 +363,18 @@ impl State {
             .filter(|e| e.staged.is_some())
             .map(|e| ThemeFiles::read(&e.id, &e.dir).map_err(|err| format!("couldn't read {}: {err}", e.dir.display())))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Batch { config, themes })
+        Ok(Batch {
+            config,
+            themes,
+            removed: self.removed.clone(),
+        })
     }
 
     fn applied_with(&mut self, done: Result<String, String>) {
         self.applying = false;
         let Some(said) = self.noted(done) else { return };
         self.applied = Config::load(None).unwrap_or_else(|_| self.draft.clone());
+        self.removed.clear();
         // The themes made or changed here are installed now: they're drawn from there.
         self.unstage();
         self.reload();
@@ -460,7 +494,7 @@ impl State {
     /// A folder name for a theme called `name`, free among the themes here.
     pub fn free_id(&self, name: &str) -> String {
         let base = builder::slug(name);
-        let taken = |id: &str| self.themes.iter().any(|e| e.id == id);
+        let taken = |id: &str| self.themes.iter().any(|e| e.id == id) || self.removed.iter().any(|r| r == id);
         let mut id = base.clone();
         let mut n = 2;
         while taken(&id) {
@@ -891,6 +925,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
         status: Ok(String::new()),
         notice: None,
         glass: rune_args.iter().any(|a| a == "--glass"),
+        removed: Vec::new(),
         builder: None,
         new_name: TextEdit::new(""),
         stage: [SIZE.0 - RAIL, SIZE.1 - look::HEADER - BAR],

@@ -2,7 +2,7 @@
 //! administrator's password.
 //!
 //! The settings window runs as you and can't write /etc. It hands the helper a [`Batch`] on
-//! stdin: config.toml's new choices and any themes to add or replace. Nothing in it is trusted.
+//! stdin: config.toml's new choices and themes to add, replace or remove. Nothing in it is trusted.
 //! Names must match strict patterns, sizes are capped, files only ever go into /etc/lychgate, and
 //! F1 and F2's commands can't be set at all. Before anything takes effect, the login screen's own
 //! user runs `lychgate check` on the result, so a theme it couldn't read or load never goes live;
@@ -28,6 +28,7 @@ const MAGIC: &str = "lychgate-batch 1";
 pub const MAX_BATCH: usize = 96 << 20;
 const MAX_CONFIG: usize = 64 << 10;
 const MAX_THEMES: usize = 8;
+const MAX_REMOVED: usize = 64;
 const MAX_FILES: usize = 32;
 const MAX_LINE: usize = 256;
 /// The kinds of file a theme may hold, by extension.
@@ -72,6 +73,8 @@ pub struct Batch {
     pub config: Option<String>,
     /// Themes to put in /etc/lychgate/themes, each replacing any of the same name.
     pub themes: Vec<ThemeFiles>,
+    /// Themes to take out of /etc/lychgate/themes, by name.
+    pub removed: Vec<String>,
 }
 
 /// A theme as a batch carries it: its folder's name and its files.
@@ -111,6 +114,9 @@ impl Batch {
                 out.extend(format!("file {name} {}\n", bytes.len()).bytes());
                 out.extend(bytes);
             }
+        }
+        for id in &self.removed {
+            out.extend(format!("remove {id}\n").bytes());
         }
         out.extend(b"end\n");
         out
@@ -164,6 +170,15 @@ impl Batch {
                     let bytes = r.take(size(len, MAX_BATCH)?)?;
                     theme.files.push((name.to_string(), bytes.to_vec()));
                 }
+                ["remove", id] => {
+                    if !valid_id(id) {
+                        return Err(format!("{id:?} isn't a theme name"));
+                    }
+                    if batch.removed.len() == MAX_REMOVED || batch.removed.iter().any(|r| r == id) {
+                        return Err(format!("too many themes to remove, or {id} twice"));
+                    }
+                    batch.removed.push(id.to_string());
+                }
                 ["end"] => break,
                 _ => return Err(format!("unexpected {line:?} in the batch")),
             }
@@ -174,6 +189,9 @@ impl Batch {
         let whole = |t: &&ThemeFiles| t.files.iter().any(|(n, _)| n == theme::FILE);
         if let Some(t) = batch.themes.iter().find(|t| !whole(t)) {
             return Err(format!("{} has no {}", t.id, theme::FILE));
+        }
+        if let Some(t) = batch.themes.iter().find(|t| batch.removed.contains(&t.id)) {
+            return Err(format!("{} is both added and removed", t.id));
         }
         Ok(batch)
     }
@@ -404,10 +422,11 @@ impl AsGreeter {
 }
 
 /// Makes a batch's change: the themes, then config.toml, each only once the login screen's user
-/// has loaded the result. On any failure nothing has changed.
+/// has loaded the result, and the themes removed set aside to roll back to. On any failure
+/// nothing has changed.
 pub fn apply(paths: &Paths, batch: &Batch, check: Check) -> Res<String> {
     let choices = batch.config.as_deref().map(Choices::parse).transpose()?;
-    if choices.is_none() && batch.themes.is_empty() {
+    if choices.is_none() && batch.themes.is_empty() && batch.removed.is_empty() {
         return Err("there's nothing to change".into());
     }
     let themes = paths.themes();
@@ -425,13 +444,14 @@ pub fn apply(paths: &Paths, batch: &Batch, check: Check) -> Res<String> {
         // Written out only for the check: config.toml stays as it is.
         let _ = fs::remove_file(&next);
     }
-    commit(paths, &staged, changed.then_some(next.as_path()))
+    commit(paths, &staged, &batch.removed, changed.then_some(next.as_path()))
         .map_err(|e| format!("couldn't put the change in place: {e}"))?;
-    let mut done: Vec<String> = staged.iter().map(|(id, _)| format!("theme {id}")).collect();
+    let mut done: Vec<String> = staged.iter().map(|(id, _)| format!("changed theme {id}")).collect();
     if changed {
-        done.push("config.toml".into());
+        done.push("changed config.toml".into());
     }
-    Ok(format!("changed {}", done.join(", ")))
+    done.extend(batch.removed.iter().map(|id| format!("removed theme {id}")));
+    Ok(done.join(", "))
 }
 
 /// Writes the themes and config beside the live ones and checks them; returns whether
@@ -468,6 +488,14 @@ fn stage(
     };
     let text = choices.map_or_else(|| Ok(current.clone()), |c| c.merge(&current))?;
     let parsed = Config::parse(&text).map_err(|e| e.to_string())?;
+    for id in &batch.removed {
+        if !paths.themes().join(id).join(theme::FILE).is_file() {
+            return Err(format!("there's no theme {id} of yours to remove"));
+        }
+        if *id == parsed.theme {
+            return Err(format!("{id} is the login screen's theme, so it can't be removed"));
+        }
+    }
     if next.exists() {
         fs::remove_file(next).map_err(at(next))?;
     }
@@ -489,8 +517,9 @@ fn at(path: &Path) -> impl Fn(io::Error) -> String + '_ {
     move |e| format!("{}: {e}", path.display())
 }
 
-/// Swaps the staged themes and config in. Only the last change is kept to roll back to.
-fn commit(paths: &Paths, staged: &[(String, PathBuf)], config: Option<&Path>) -> io::Result<()> {
+/// Swaps the staged themes and config in, and the removed themes out. Only the last change is
+/// kept to roll back to.
+fn commit(paths: &Paths, staged: &[(String, PathBuf)], removed: &[String], config: Option<&Path>) -> io::Result<()> {
     let themes = paths.themes();
     let _ = fs::remove_file(paths.etc.join("config.toml.prev"));
     for (dir, _) in backups(&themes)? {
@@ -502,6 +531,9 @@ fn commit(paths: &Paths, staged: &[(String, PathBuf)], config: Option<&Path>) ->
             fs::rename(&live, themes.join(format!(".{id}.prev")))?;
         }
         fs::rename(dir, &live)?;
+    }
+    for id in removed {
+        fs::rename(themes.join(id), themes.join(format!(".{id}.prev")))?;
     }
     sync_dir(&themes);
     if let Some(next) = config {
@@ -620,7 +652,11 @@ mod tests {
 
     fn change(config: Option<&str>, themes: Vec<ThemeFiles>) -> Batch {
         let config = config.map(String::from);
-        Batch { config, themes }
+        Batch {
+            config,
+            themes,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -715,6 +751,28 @@ mod tests {
         assert_eq!(fs::read(&png).unwrap(), b"one");
         rollback(&paths).unwrap();
         assert_eq!(fs::read(&png).unwrap(), b"two");
+    }
+
+    #[test]
+    fn removing_sets_a_theme_aside_but_not_the_one_in_use() {
+        let (_tmp, paths) = scratch();
+        fs::write(paths.config(), "theme = \"plain\"\n").unwrap();
+        let mine = change(Some("theme = \"mine\"\n"), vec![theme("mine", b"one")]);
+        apply(&paths, &mine, &pass).unwrap();
+        let remove = |config: Option<&str>, id: &str| {
+            let mut batch = change(config, vec![]);
+            batch.removed.push(id.into());
+            assert_eq!(Batch::decode(&batch.encode()).unwrap(), batch);
+            apply(&paths, &batch, &pass)
+        };
+        assert!(remove(None, "mine").unwrap_err().contains("login screen's theme"));
+        assert!(remove(None, "plain").unwrap_err().contains("no theme plain of yours"));
+        let said = remove(Some("theme = \"plain\"\n"), "mine").unwrap();
+        assert_eq!(said, "changed config.toml, removed theme mine");
+        assert!(!paths.themes().join("mine").exists());
+        rollback(&paths).unwrap();
+        assert!(paths.themes().join("mine/theme.toml").is_file());
+        assert!(fs::read_to_string(paths.config()).unwrap().contains("\"mine\""));
     }
 
     #[test]

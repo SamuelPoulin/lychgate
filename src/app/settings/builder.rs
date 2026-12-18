@@ -488,7 +488,12 @@ mod tests {
             assert_eq!(slug(&b.name("Été à la mer")), "ete-a-la-mer");
             let config = Some(format!("theme = \"{id}\"\n"));
             let themes = vec![ThemeFiles::read(&id, &b.dir).unwrap()];
-            let batch = Batch::decode(&Batch { config, themes }.encode()).unwrap();
+            let batch = Batch {
+                config,
+                themes,
+                ..Default::default()
+            };
+            let batch = Batch::decode(&batch.encode()).unwrap();
             install::apply(&paths, &batch, &loads).unwrap_or_else(|e| panic!("{style:?}: {e}"));
             let installed = paths.etc.join("themes").join(&id);
             let theme = Theme::load(&installed).unwrap();

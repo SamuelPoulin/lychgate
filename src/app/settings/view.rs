@@ -350,11 +350,22 @@ fn theme_row(s: &State, look: &Look, i: usize, e: &Entry) -> El {
         .child(text(e.id.as_str()).font(mono(13.0)).color(color))
         .children(tag.map(|(t, c)| text(t).font(sans(11.0)).color(c)));
     let thumb = still(look, &e.thumb, e.colors.background, on, 72.0, 45.0);
+    // The chosen theme of yours can be deleted, unless it's the last: at once if it was made
+    // here, else when Apply removes it.
+    let delete = (on && e.origin == Origin::Yours && s.themes.len() > 1).then(|| {
+        let help = match e.staged {
+            Some(Staged::New) => "it isn't installed yet, so it goes at once".into(),
+            _ => format!("Apply removes it from {}; Revert keeps it", super::yours().display()),
+        };
+        let label = format!("delete {}", e.id);
+        small(look, "delete".into(), label, "delete", State::remove).help(help)
+    });
     let key = format!("theme-{}", e.id);
     list_row(look, key, "radio", &e.id, thumb, name, description)
         .checked(on)
         .fill(if on { look.raised } else { Color::TRANSPARENT })
         .on_press(move |s: &mut State| s.select(i))
+        .children(delete)
 }
 
 fn new_row(look: &Look) -> El {
@@ -386,6 +397,17 @@ fn picture_section(look: &Look, e: &Entry) -> Option<El> {
     let replace = (e.origin == Origin::Yours).then_some(replace);
     let picture = picture_row(look, &e.picture_thumb, e.colors.background, file, about, replace);
     Some(section(look, "picture", &format!("{} picture", e.id), 10.0).child(picture))
+}
+
+/// A small quiet button, read out as `label`: a setting's `reset`, a theme's `delete`.
+fn small(look: &Look, key: String, label: String, words: &str, press: impl Fn(&mut State) + 'static) -> El {
+    pressable(look, el().key(key), "button", label)
+        .h(22.0)
+        .px(7.0)
+        .radius(5.0)
+        .center()
+        .on_press(press)
+        .child(text(words).font(sans(11.0)).color(look.text3).a11y_hidden())
 }
 
 /// A theme's setting: its name and value, then what its shader says of it. The value is
@@ -427,18 +449,8 @@ fn param(s: &State, look: &Look, o: &Override) -> El {
         })
         .child(text(number(s.value(o))).font(mono(12.5)).color(color).a11y_hidden());
     let reset = (s.is_set(o) && o.default.is_some()).then(|| {
-        pressable(
-            look,
-            el().key(format!("reset-{}", o.name)),
-            "button",
-            format!("reset {}", o.name),
-        )
-        .h(22.0)
-        .px(7.0)
-        .radius(5.0)
-        .center()
-        .on_press(move |s: &mut State| s.reset(&reset))
-        .child(text("reset").font(sans(11.0)).color(look.text3).a11y_hidden())
+        let (key, label) = (format!("reset-{}", o.name), format!("reset {}", o.name));
+        small(look, key, label, "reset", move |s| s.reset(&reset))
     });
     let dot = el()
         .size(5.0, 5.0)
