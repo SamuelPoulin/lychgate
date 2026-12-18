@@ -2,6 +2,7 @@
 name = "lychgate"
 version = "0.1.0"
 edition = "2024"
+default-run = "lychgate"
 rust-version = "1.99"
 description = "A greetd greeter for Wayland, themed with shaders, images and live ASCII"
 license = "MIT"
@@ -35,10 +36,14 @@ log = "0.4"
 
 # What the greeter needs from the machine it runs on; the web demo (`web/`) does without.
 [target.'cfg(unix)'.dependencies]
+# The settings window's file chooser: the desktop portal, which the web build has no use for.
+rune = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12", features = ["native-file-dialog"] }
 env_logger = "0.11"
 systemd-journal-logger = "2.2.2"
 freedesktop-desktop-entry = "0.8"
 fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
+# Edits config.toml and theme.toml in place, keeping their comments: the helper and the builder.
+toml_edit = "0.25"
 
 # Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
 [patch.crates-io]

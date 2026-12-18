@@ -1,4 +1,5 @@
 #:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
+# A hexafoil ward in candle smoke, drawn in ASCII. A petal wakes with each letter you type.
 version = 1
 name = "Candlewake"
 

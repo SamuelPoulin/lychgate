@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- What the settings window may do as root: run lychgate-helper through pkexec, which checks a
+     change as the login screen's user before installing it. An administrator's password, every
+     time; nothing from remote or inactive sessions. scripts/install.sh installs the helper at the
+     path below; a package installing it elsewhere changes the path to match. -->
+<policyconfig>
+  <vendor>Lychgate</vendor>
+  <vendor_url>https://github.com/SamuelPoulin/lychgate</vendor_url>
+  <icon_name>io.github.samuelpoulin.Lychgate</icon_name>
+  <action id="io.github.samuelpoulin.Lychgate.apply">
+    <description>Change the login screen</description>
+    <message>Authentication is required to change the login screen's theme</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lychgate/lychgate-helper</annotate>
+  </action>
+</policyconfig>

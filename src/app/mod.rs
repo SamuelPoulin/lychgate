@@ -3,13 +3,15 @@
 
 mod backdrop;
 mod engine;
+#[cfg(unix)]
+pub mod settings;
 mod view;
 
 use std::time::Duration;
 
 use crate::config::Config;
 use crate::greetd::{Backend, DEV_PASSWORD, Outcome};
-use crate::login::{Effect, Event, Pace, Screen};
+use crate::login::{Effect, Event, Pace, Screen, Signals};
 #[cfg(unix)]
 use crate::system;
 use crate::system::{Last, Session};
@@ -181,6 +183,16 @@ impl State {
     }
 }
 
+impl backdrop::Stage for State {
+    fn signals(&self) -> Signals {
+        self.screen.signals(self.password.text.chars().count())
+    }
+
+    fn monitor(&self) -> Option<[f32; 4]> {
+        self.monitor
+    }
+}
+
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let pace = s.screen.pace();
     s.step(Event::Tick(t), tx);
@@ -275,19 +287,23 @@ fn init_logging(greeter: bool) {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,lychgate=info")).init();
 }
 
-/// Runs the login screen with the theme named, else the configured one. `rune_args` are
-/// Rune's flags, e.g. for headless snapshots.
+/// Runs the login screen with the theme named, else the configured one, and the config at
+/// `config`, else /etc/lychgate/config.toml. `rune_args` are Rune's flags, e.g. for headless
+/// snapshots.
 #[cfg(unix)]
-pub fn run(theme: Option<String>, rune_args: Vec<String>) -> anyhow::Result<()> {
+pub fn run(theme: Option<String>, config: Option<std::path::PathBuf>, rune_args: Vec<String>) -> anyhow::Result<()> {
     let backend = Backend::from_env();
     let greeter = backend.is_greetd();
     init_logging(greeter);
-    let (config, config_error) = match Config::load() {
+    let (config, config_error) = match Config::load(config.as_deref()) {
         Ok(config) => (config, None),
         Err(e) => (Config::default(), Some(e.to_string())),
     };
     let name = theme.as_deref().unwrap_or(&config.theme);
-    let opened = layers::open(&theme::find(name), &config.params(name));
+    let dir = theme::find(name);
+    // A folder's settings are under its name, as a theme's are.
+    let id = dir.file_name().map_or(name.into(), |n| n.to_string_lossy());
+    let opened = layers::open(&dir, &config.params(&id));
     let gpu = backdrop::gpu_ready();
     let machine = Machine {
         host: system::hostname(),
@@ -352,7 +368,7 @@ pub fn start(
         }
     }
     let palette = view::Palette::new(&theme.ui);
-    let backdrop = backdrop::Backdrop::new(passes, &theme.ui);
+    let backdrop = backdrop::Backdrop::new(backdrop::BACKDROP, view::PASSWORD, passes, &theme.ui);
     let app = App::new(spec);
     let handle = app.handle();
     let place = move || handle.update(|s: &mut State, _| s.place(&rune::displays()));

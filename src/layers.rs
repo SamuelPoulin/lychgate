@@ -127,14 +127,7 @@ impl Pass {
                 }
             }
         };
-        let (module, info) = pass.parse()?;
-        pass.constants = module
-            .overrides
-            .iter()
-            .filter_map(|(_, o)| o.name.as_ref())
-            .filter_map(|name| params.get(name).map(|v| (name.clone(), *v)))
-            .collect();
-        pass.check_constants(&module, &info)?;
+        pass.constants = pass.tuned(params)?;
         Ok(Pass {
             opacity: pass.opacity.clamp(0.0, 1.0),
             ..pass
@@ -144,7 +137,21 @@ impl Pass {
     /// Parses and validates the WGSL as the GPU will see it.
     pub fn compile(&self) -> Result<()> {
         let (module, info) = self.parse()?;
-        self.check_constants(&module, &info)
+        self.check_constants(&self.constants, &module, &info)
+    }
+
+    /// The values `params` sets for the `override` constants its shader declares, refused if they
+    /// don't suit them. New ones take only a new pipeline, not the pictures again.
+    pub fn tuned(&self, params: &Params) -> Result<Vec<(String, f64)>> {
+        let (module, info) = self.parse()?;
+        let constants: Vec<_> = module
+            .overrides
+            .iter()
+            .filter_map(|(_, o)| o.name.as_ref())
+            .filter_map(|name| params.get(name).map(|v| (name.clone(), *v)))
+            .collect();
+        self.check_constants(&constants, &module, &info)?;
+        Ok(constants)
     }
 
     fn parse(&self) -> Result<(naga::Module, naga::valid::ModuleInfo)> {
@@ -175,8 +182,13 @@ impl Pass {
     }
 
     /// Refuses `constants` that don't suit their overrides, as the GPU would.
-    fn check_constants(&self, module: &naga::Module, info: &naga::valid::ModuleInfo) -> Result<()> {
-        let constants: naga::back::PipelineConstants = self.constants.iter().cloned().collect();
+    fn check_constants(
+        &self,
+        constants: &[(String, f64)],
+        module: &naga::Module,
+        info: &naga::valid::ModuleInfo,
+    ) -> Result<()> {
+        let constants: naga::back::PipelineConstants = constants.iter().cloned().collect();
         naga::back::pipeline_constants::process_overrides(module, info, None, &constants).map_err(|e| {
             Error::Shader {
                 file: self.label.clone(),
@@ -256,4 +268,60 @@ pub fn open(dir: &Path, params: &Params) -> Opened {
     };
     passes.extend(effects(&theme));
     Opened { theme, passes, error }
+}
+
+/// A setting a theme's shader declares: an `override` constant, set as `[params.<theme>]` names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Override {
+    pub name: String,
+    /// Its value when config.toml doesn't set it.
+    pub default: Option<f64>,
+    /// What its shader says about it: the comment after it.
+    pub note: Option<String>,
+}
+
+/// The settings `theme`'s shaders declare, in layer order, read without its pictures.
+pub fn overrides(theme: &Theme) -> Result<Vec<Override>> {
+    let mut out: Vec<Override> = Vec::new();
+    for layer in &theme.layers {
+        let Layer::Shader(l) = layer else { continue };
+        let path = theme.path(&l.file);
+        let body = files::read_to_string(&path).map_err(io(&path))?;
+        let pass = Pass::builtin(&l.file, &body);
+        let (module, _) = pass.parse()?;
+        for (_, o) in module.overrides.iter() {
+            let Some(name) = o.name.clone().filter(|n| out.iter().all(|x| &x.name != n)) else {
+                continue;
+            };
+            let default = o.init.and_then(|h| match module.global_expressions[h] {
+                naga::Expression::Literal(lit) => literal(lit),
+                _ => None,
+            });
+            let note = note(&body, &name);
+            out.push(Override { name, default, note });
+        }
+    }
+    Ok(out)
+}
+
+fn literal(lit: naga::Literal) -> Option<f64> {
+    Some(match lit {
+        // As the shader writes it: 0.07, not the f32's 0.0700000003, which no value set equals.
+        naga::Literal::F32(v) => v.to_string().parse().ok()?,
+        naga::Literal::F64(v) | naga::Literal::AbstractFloat(v) => v,
+        naga::Literal::I32(v) => v.into(),
+        naga::Literal::U32(v) => v.into(),
+        _ => return None,
+    })
+}
+
+/// What its shader says about setting `name`: the comment after it, on its line.
+fn note(body: &str, name: &str) -> Option<String> {
+    body.lines().find_map(|line| {
+        let rest = line.trim_start().strip_prefix("override")?;
+        let rest = rest.trim_start().strip_prefix(name)?;
+        let (decl, comment) = rest.split_once("//")?;
+        let comment = comment.trim();
+        (decl.trim_start().starts_with([':', '=']) && !comment.is_empty()).then(|| comment.to_string())
+    })
 }

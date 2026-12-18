@@ -5,10 +5,28 @@ set -eu
 
 cargo build --release
 sudo install -Dm755 target/release/lychgate /usr/local/bin/lychgate
+# The settings window's helper, which polkit lets it run as root only with an admin's password.
+sudo install -Dm755 target/release/lychgate-helper /usr/local/lib/lychgate/lychgate-helper
 sudo mkdir -p /usr/share/lychgate
 sudo rm -rf /usr/share/lychgate/themes
 sudo cp -r themes /usr/share/lychgate/themes
 sudo install -dm755 -o greeter -g greeter /var/cache/lychgate
+
+# The settings window, `lychgate settings`: in the desktop's apps, and in KDE's System Settings.
+id=io.github.samuelpoulin.Lychgate
+share=/usr/local/share
+sudo install -Dm644 "data/$id.desktop" "$share/applications/$id.desktop"
+sudo install -Dm644 "data/$id.metainfo.xml" "$share/metainfo/$id.metainfo.xml"
+sudo install -Dm644 "data/$id.svg" "$share/icons/hicolor/scalable/apps/$id.svg"
+sudo install -Dm644 "data/$id.kde.desktop" "$share/plasma/systemsettings/externalmodules/$id.desktop"
+# polkit reads its actions from /usr/share only.
+sudo install -Dm644 "data/$id.policy" "/usr/share/polkit-1/actions/$id.policy"
+if command -v gtk-update-icon-cache >/dev/null; then
+    sudo gtk-update-icon-cache -qtf "$share/icons/hicolor" || true
+fi
+if command -v update-desktop-database >/dev/null; then
+    sudo update-desktop-database -q "$share/applications" || true
+fi
 
 config=/etc/greetd/config.toml
 if ! grep -qs lychgate "$config"; then
@@ -36,3 +54,4 @@ fi
 # Flush to disk now: a hard reset soon after can otherwise leave the greeter empty and unbootable.
 sync
 echo "installed. to switch: sudo systemctl disable <current display manager> && sudo systemctl enable greetd"
+echo "settings: open Lychgate from your apps, or run: lychgate settings"

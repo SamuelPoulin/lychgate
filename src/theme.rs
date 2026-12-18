@@ -263,6 +263,36 @@ impl Theme {
         self.dir.join(file)
     }
 
+    /// The files it names: its font, then its layers' shaders, pictures and fonts.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        let layers = self.layers.iter().flat_map(|layer| match layer {
+            Layer::Image(l) => [Some(l.source.as_str()), None],
+            Layer::Shader(l) => [Some(l.file.as_str()), l.source.as_deref()],
+            Layer::Ascii(l) => [l.source.as_deref(), l.font.as_deref()],
+        });
+        let font = self.ui.font.as_ref().map(|f| f.file.as_str());
+        font.into_iter().chain(layers.flatten())
+    }
+
+    /// The picture or GIF its lowest layer that draws one draws.
+    pub fn picture(&self) -> Option<&str> {
+        self.layers.iter().find_map(|layer| match layer {
+            Layer::Image(l) => Some(l.source.as_str()),
+            Layer::Shader(l) => l.source.as_deref(),
+            Layer::Ascii(l) => l.source.as_deref(),
+        })
+    }
+
+    /// What it says it is: the comment at the top of its theme.toml, up to the first full stop.
+    pub fn description(dir: &Path) -> Option<String> {
+        let text = files::read_to_string(&dir.join(FILE)).ok()?;
+        let lines = text.lines().skip_while(|l| l.starts_with("#:"));
+        let comment: Vec<_> = lines.map_while(|l| l.strip_prefix('#')).map(str::trim).collect();
+        let first = comment.join(" ");
+        let first = first.split(". ").next()?.trim().trim_end_matches('.');
+        (!first.is_empty()).then(|| first.to_string())
+    }
+
     fn validate(&self) -> Result<()> {
         let invalid = |e: String| Err(Error::Theme(e));
         if self.version != VERSION {

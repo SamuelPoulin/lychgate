@@ -67,6 +67,8 @@ pub struct Place {
     pub viewport: [f32; 2],
     pub encoded: f32,
     pub _pad: f32,
+    /// The slot's corners, in device pixels: top left, top right, bottom right, bottom left.
+    pub radii: [f32; 4],
 }
 
 /// Straight alpha, sRGB-encoded, as shaders work.

@@ -4,7 +4,8 @@ use std::io::Cursor;
 use std::path::Path;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-use image::{AnimationDecoder, ImageDecoder};
+use image::metadata::Orientation;
+use image::{AnimationDecoder, DynamicImage, ImageDecoder};
 
 use crate::error::{Error, Result, io};
 use crate::files;
@@ -17,6 +18,14 @@ pub const MAX_SIDE: u32 = 4096;
 
 /// Glyphs drawn along edges when `edges = true`, appended after the charset.
 pub const EDGE_GLYPHS: [char; 4] = ['|', '/', '-', '\\'];
+
+/// A still picture, upright as the camera said it was held, as browsers and viewers show it.
+pub fn upright(mut decoder: impl ImageDecoder) -> image::ImageResult<DynamicImage> {
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut img = DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
 
 /// An image or GIF: same-size RGBA frames (sRGB-encoded) and how long each shows.
 pub struct Frames {
@@ -51,11 +60,12 @@ impl Frames {
             .map_err(io(path))?;
         if reader.format() != Some(image::ImageFormat::Gif) {
             let decoder = reader.into_decoder().map_err(image)?;
-            let (width, height) = check(decoder.dimensions())?;
-            let img = image::DynamicImage::from_decoder(decoder).map_err(image)?.into_rgba8();
+            // The bound is square, so a picture turned upright still fits it.
+            check(decoder.dimensions())?;
+            let img = upright(decoder).map_err(image)?.into_rgba8();
             return Ok(Frames {
-                width,
-                height,
+                width: img.width(),
+                height: img.height(),
                 frames: vec![img.into_raw()],
                 delays_ms: vec![0],
             });

@@ -10,6 +10,8 @@ pub mod cursor;
 mod error;
 pub mod files;
 pub mod greetd;
+#[cfg(unix)]
+pub mod install;
 pub mod keyboard;
 pub mod layers;
 pub mod login;
