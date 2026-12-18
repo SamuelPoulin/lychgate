@@ -8,4 +8,5 @@ Greeter for [greetd](https://sr.ht/~kennylevinsen/greetd/), drawn with [Rune](ht
 cargo run                       # password: lychgate
 scripts/install.sh
 sudo systemctl enable greetd
+lychgate settings               # or Lychgate in your apps: choose, make and tune the theme
 ```

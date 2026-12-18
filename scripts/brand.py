@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Draws the README banner and two portfolio slides from Candlewake's shaders, as vector ASCII.
+"""Draws the README banner, two portfolio slides and the app icon from Candlewake's shaders, as vector ASCII.
 
-    python3 scripts/brand.py    # writes docs/brand/*.svg; needs numpy and fontTools
+    python3 scripts/brand.py    # writes docs/brand/*.svg and data/<app id>.svg; needs numpy and fontTools
 """
 
 import glob
@@ -13,7 +13,9 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-OUT = Path(__file__).resolve().parent.parent / "docs" / "brand"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "docs" / "brand"
+ICON = ROOT / "data" / "io.github.samuelpoulin.Lychgate.svg"
 
 BG = "#050304"
 BONE = "#e6d8bf"
@@ -56,6 +58,7 @@ class Font:
 
 
 MONO = Font("/usr/share/fonts/TTF/DejaVuSansMono.ttf")
+MONO_BOLD = Font("/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf")
 PLEX = Font(glob.glob(str(Path.home() / ".cargo/git/checkouts/rune-*/*/themes/opencode/assets/fonts/IBMPlexMono-Medium.ttf"))[0])
 RUNIC = Font("/usr/share/fonts/noto/NotoSansRunic-Regular.ttf")
 
@@ -170,37 +173,52 @@ def candle(cols, rows, aspect, t):
     return np.clip(over(rgb, col, a), 0, 1)
 
 
-def vignette(rgb, ragged):
+def vignette(rgb, ragged, inner=0.7, outer=1.0):
     _, rows, cols = rgb.shape
     u, v = grid(cols, rows)
     d = np.hypot((u - 0.5) / 0.5, (v - 0.5) / 0.5) + ragged * (fbm(u * 6 + 11, v * 6 + 3) - 0.5)
-    return rgb * smoothstep(1.0, 0.7, d)
+    return rgb * smoothstep(outer, inner, d)
 
 
 # ASCII, as src/shaders/ascii.wgsl draws it
 
 
-def ascii_art(rgb, y0, cw, ch, min_l):
-    """rgb: (3, rows, cols) in 0..1. Returns (defs, body): one glyph path per character, reused.
+def cells(rgb, min_l):
+    """rgb: (3, rows, cols) in 0..1. Yields (row, col, character index, fill) for each cell drawn.
     Cells keep their hue, like the theme."""
     n = len(CHARSET)
     l = np.clip(rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114, 0, 1)
     idx = np.minimum((l * n).astype(int), n - 1)
-    size = cw / MONO.glyph("0", 1)[1]
-    defs = []
-    for i, c in enumerate(CHARSET[1:], 1):
-        d, adv = MONO.glyph(c, size)
-        defs.append(f'<path id="g{i}" d="{d}" transform="translate({num((cw - adv) / 2)} {num(ch * 0.76)})"/>')
     tint = rgb / np.maximum(rgb.max(axis=0), 1e-4) * (0.55 + 0.45 * np.sqrt(l))
-    groups = {}
     rows, cols = l.shape
     for r in range(rows):
         for c in range(cols):
             if idx[r, c] == 0 or l[r, c] < min_l:
                 continue
-            fill = "#%02x%02x%02x" % tuple(int(v * 255) for v in np.round(np.clip(tint[:, r, c], 0, 1) * 12) / 12)
-            groups.setdefault(fill, []).append(f'<use href="#g{idx[r, c]}" x="{num(c * cw)}" y="{num(y0 + r * ch)}"/>')
+            yield r, c, idx[r, c], "#%02x%02x%02x" % tuple(int(v * 255) for v in np.round(np.clip(tint[:, r, c], 0, 1) * 12) / 12)
+
+
+def ascii_art(rgb, y0, cw, ch, min_l):
+    """Returns (defs, body): one glyph path per character, reused."""
+    size = cw / MONO.glyph("0", 1)[1]
+    defs = []
+    for i, c in enumerate(CHARSET[1:], 1):
+        d, adv = MONO.glyph(c, size)
+        defs.append(f'<path id="g{i}" d="{d}" transform="translate({num((cw - adv) / 2)} {num(ch * 0.76)})"/>')
+    groups = {}
+    for r, c, i, fill in cells(rgb, min_l):
+        groups.setdefault(fill, []).append(f'<use href="#g{i}" x="{num(c * cw)}" y="{num(y0 + r * ch)}"/>')
     return "".join(defs), "".join(f'<g fill="{f}">{"".join(u)}</g>' for f, u in groups.items())
+
+
+def ascii_paths(rgb, x0, y0, cw, ch, font):
+    """As ascii_art, with each character's outline written out in place: one path per colour."""
+    size = cw / font.glyph("0", 1)[1]
+    pad = [(cw - font.glyph(c, size)[1]) / 2 for c in CHARSET]
+    groups = {}
+    for r, c, i, fill in cells(rgb, 0.0):
+        groups.setdefault(fill, []).append(font.glyph(CHARSET[i], size, x0 + c * cw + pad[i], y0 + r * ch + ch * 0.76)[0])
+    return "".join(f'<path d="{"".join(d)}" fill="{f}"/>' for f, d in groups.items())
 
 
 # Pieces
@@ -239,8 +257,30 @@ def slide_scene():
     return svg(W, H, PAGE + art + name, defs, 0.5)
 
 
+def icon():
+    """The app icon: the scene slide's ward and smoke, on a dark tile whose edges land on whole pixels at
+    every multiple of 16px, its corners nearer GNOME's and Breeze's tiles than a phone's. Bold, to hold
+    at 48px. Each character's outline is written out, as <use> is beyond simpler icon renderers such
+    as nanosvg."""
+    S, tile, rx, cols, rows = 128, 112, 16, 32, 19
+    m, cw, ch = (S - tile) / 2, tile / cols, tile / rows
+    u, v = grid(cols, rows)
+    # At gain 1.3 the lines are gold 0s and amber Gs, with 8s where they cross, as on the slide; a
+    # little heavier than the slide's lines, to read at 32px.
+    col, a = ward(u - 0.5, v - 0.5, 0.37, 0.044, 6, 1.2, 1.3)
+    # The smoke fades out just past the ward's outer ring (1.1r + w), a cell short of the tile's edge.
+    rgb = vignette(np.clip(over(smoke(u, v, 1.0, 4.0) * 0.45, col, a), 0, 1), ragged=0.2, inner=0.88, outer=0.96)
+    glow = "".join(f'<stop offset="{o}" stop-color="#5a2c0a" stop-opacity="{op}"/>' for o, op in [(0, 0.5), (1, 0)])
+    defs = f'<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">{glow}</radialGradient>'
+    rect = f'<rect x="{num(m)}" y="{num(m)}" width="{tile}" height="{tile}" rx="{rx}"'
+    rim = f'<rect x="{num(m + 0.5)}" y="{num(m + 0.5)}" width="{tile - 1}" height="{tile - 1}" rx="{num(rx - 0.5)}" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>'
+    body = f'{rect} fill="{BG}"/>{rect} fill="url(#glow)"/>{rim}' + ascii_paths(rgb, m, m, cw, ch, MONO_BOLD)
+    return svg(S, S, body, defs)
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for name, make in [("banner", banner), ("slide-candle", slide_candle), ("slide-scene", slide_scene)]:
         (OUT / f"{name}.svg").write_text(make())
-    print(f"wrote {OUT}")
+    ICON.write_text(icon())
+    print(f"wrote {OUT} and {ICON}")

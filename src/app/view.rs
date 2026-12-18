@@ -30,12 +30,14 @@ fn navigate(from: usize, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The theme's colors, as Rune's.
+#[derive(Clone, Copy)]
 pub struct Palette {
-    text: Color,
-    muted: Color,
-    accent: Color,
-    panel: Color,
-    error: Color,
+    pub background: Color,
+    pub text: Color,
+    pub muted: Color,
+    pub accent: Color,
+    pub panel: Color,
+    pub error: Color,
 }
 
 impl Palette {
@@ -45,6 +47,7 @@ impl Palette {
             Color { r, g, b, a }
         };
         Palette {
+            background: color(&ui.background),
             text: color(&ui.text),
             muted: color(&ui.muted),
             accent: color(&ui.accent),

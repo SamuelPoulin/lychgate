@@ -51,5 +51,5 @@ fn rust_and_wgsl_agree() {
         Ascii,
         [cell, glyphs, mode, edges, palette_len, below_src, under, color, palette]
     );
-    assert_layout!(BLIT, "Place", Place, [rect, viewport, encoded, _pad]);
+    assert_layout!(BLIT, "Place", Place, [rect, viewport, encoded, _pad, radii]);
 }

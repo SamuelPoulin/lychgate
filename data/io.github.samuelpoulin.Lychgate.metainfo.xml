@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.samuelpoulin.Lychgate</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lychgate</name>
+  <summary>Choose, make and tune your login screen</summary>
+  <description>
+    <p>
+      Lychgate is a login screen for greetd whose themes are shaders, pictures, GIFs or live ASCII.
+      Its settings window shows each theme on a live preview drawn by the login screen itself.
+    </p>
+    <ul>
+      <li>Choose a theme, and tune the settings its shaders offer</li>
+      <li>Make a theme from a picture or GIF of yours, drawn as it is or as ASCII</li>
+      <li>Replace the picture in a theme of yours</li>
+      <li>Apply checks that the login screen can load the change before putting it in place</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.samuelpoulin.Lychgate.desktop</launchable>
+  <url type="homepage">https://github.com/SamuelPoulin/lychgate</url>
+  <url type="bugtracker">https://github.com/SamuelPoulin/lychgate/issues</url>
+  <developer id="io.github.samuelpoulin">
+    <name>Samuel Poulin</name>
+  </developer>
+  <categories>
+    <category>Settings</category>
+    <category>DesktopSettings</category>
+  </categories>
+  <keywords>
+    <keyword>login</keyword>
+    <keyword>greeter</keyword>
+    <keyword>greetd</keyword>
+    <keyword>theme</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-17"/>
+  </releases>
+</component>

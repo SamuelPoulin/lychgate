@@ -175,3 +175,16 @@ fn gif_frames_follow_their_delays_and_loop() {
     };
     assert_eq!([f.frame_at(0.05), f.frame_at(0.15), f.frame_at(0.35)], [0, 1, 0]);
 }
+
+#[test]
+fn a_theme_lists_its_shader_settings_with_defaults_and_notes() {
+    let theme = lychgate::theme::Theme::load(std::path::Path::new("themes/hagstone")).unwrap();
+    let found = lychgate::layers::overrides(&theme).unwrap();
+    let names: Vec<_> = found.iter().map(|o| (o.name.as_str(), o.default)).collect();
+    // As the shader writes them, so a value set back to its default is the default.
+    assert_eq!(names, [("ROLL", Some(0.35)), ("TILT", Some(0.1))]);
+    assert_eq!(found[0].note.as_deref(), Some("turns the picture on screen"));
+    assert_eq!(found[1].note.as_deref(), Some("how far above the disk we look from"));
+    let plain = lychgate::theme::Theme::load(std::path::Path::new("themes/plain")).unwrap();
+    assert!(lychgate::layers::overrides(&plain).unwrap().is_empty());
+}

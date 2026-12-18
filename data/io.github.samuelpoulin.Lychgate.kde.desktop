@@ -1,0 +1,11 @@
+# KDE System Settings lists this under Colors & Themes, after the SDDM login screen (weight 110):
+# installed to share/plasma/systemsettings/externalmodules/.
+[Desktop Entry]
+Type=Application
+Name=Login Screen (Lychgate)
+Comment=Choose, make and tune the login screen's theme
+Exec=lychgate settings
+Icon=io.github.samuelpoulin.Lychgate
+X-KDE-System-Settings-Parent-Category=themes
+X-KDE-Weight=111
+X-KDE-Keywords=login,greeter,greetd,lychgate,theme,wallpaper

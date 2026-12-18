@@ -5,10 +5,9 @@
 const STEPS: i32 = 400;
 const DISK_IN: f32 = 3.0;
 const DISK_OUT: f32 = 14.0;
-// Settings, from `[params.hagstone]` in /etc/lychgate/config.toml. ROLL turns the picture on
-// screen; TILT is how far above the disk we look from, both in radians.
-override ROLL: f32 = 0.35;
-override TILT: f32 = 0.1;
+// Settings, from `[params.hagstone]` in /etc/lychgate/config.toml, in radians.
+override ROLL: f32 = 0.35; // turns the picture on screen
+override TILT: f32 = 0.1;  // how far above the disk we look from
 
 // Embers to white.
 fn ember(x: f32) -> vec3<f32> {

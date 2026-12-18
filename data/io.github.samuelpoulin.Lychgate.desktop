@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lychgate
+GenericName=Login Screen
+Comment=Choose, make and tune the login screen's theme
+Exec=lychgate settings
+Icon=io.github.samuelpoulin.Lychgate
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=login;greeter;greetd;theme;wallpaper;gif;ascii;
+StartupNotify=true
+StartupWMClass=io.github.samuelpoulin.Lychgate

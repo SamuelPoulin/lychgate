@@ -12,15 +12,13 @@ use rune::compose::Frame;
 use rune::wgpu;
 use rune::wgpu::util::DeviceExt;
 
-use super::State;
-use super::backdrop::BACKDROP;
-
 const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 pub struct Engine {
     sampler: wgpu::Sampler,
     base_layout: wgpu::BindGroupLayout,
     source_layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
     layers: Vec<GpuPass>,
     canvas: Option<Canvas>,
     blit_module: wgpu::ShaderModule,
@@ -38,6 +36,9 @@ struct Canvas {
 }
 
 struct GpuPass {
+    /// Kept, with the constants its pipeline was built with, so new ones take a new pipeline only.
+    module: wgpu::ShaderModule,
+    constants: Vec<(String, f64)>,
     pipeline: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     source: wgpu::TextureView,
@@ -198,6 +199,7 @@ impl Engine {
             sampler,
             base_layout,
             source_layout,
+            pipeline_layout,
             layers,
             canvas: None,
             blit_module,
@@ -272,11 +274,15 @@ impl Engine {
         });
     }
 
-    /// Draws every pass into the canvases, then the frame with the result at the backdrop slot.
-    pub fn draw(&mut self, f: &mut Frame<'_, State>, passes: &[Pass], globals: Lychgate) {
+    /// Draws every pass into the canvases, then the frame with the result at the `mark` slot.
+    pub fn draw<S: 'static>(&mut self, f: &mut Frame<'_, S>, mark: u32, passes: &[Pass], globals: Lychgate) {
         let size = globals.resolution.map(|v| v as u32);
         self.resize(f.device, size);
         for (gpu, pass) in self.layers.iter_mut().zip(passes) {
+            if gpu.constants != pass.constants {
+                gpu.pipeline = pass_pipeline(f.device, &self.pipeline_layout, &gpu.module, pass);
+                gpu.constants = pass.constants.clone();
+            }
             f.write_buffer(
                 &gpu.globals,
                 0,
@@ -307,7 +313,7 @@ impl Engine {
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
         let (module, layout, blit, place_buffer) = (&self.blit_module, &self.blit_layout, &mut self.blit, &self.place);
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
-            if site.mark != BACKDROP {
+            if site.mark != mark {
                 return;
             }
             let [x, y, w, h] = site.instance.rect;
@@ -316,12 +322,13 @@ impl Engine {
                 viewport: site.size.map(|v| v as f32),
                 encoded: if site.srgb_blend { 1.0 } else { 0.0 },
                 _pad: 0.0,
+                radii: site.instance.radii,
             };
             pass.set_pipeline(
                 blit.entry(site.format)
                     .or_insert_with(|| blit_pipeline(device, module, layout, site.format)),
             );
-            // There's one backdrop, so one place a frame.
+            // There's one slot, so one place a frame.
             queue.write_buffer(place_buffer, 0, bytemuck::bytes_of(&place));
             pass.set_bind_group(0, result, &[]);
             pass.draw(0..4, 0..1);
@@ -357,7 +364,7 @@ fn pipeline(
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
     (vs, fs): (&str, &str),
-    format: wgpu::TextureFormat,
+    target: wgpu::ColorTargetState,
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
     let compilation_options = wgpu::PipelineCompilationOptions {
@@ -377,7 +384,7 @@ fn pipeline(
             module,
             entry_point: Some(fs),
             compilation_options: compilation_options.clone(),
-            targets: &[Some(format.into())],
+            targets: &[Some(target)],
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleStrip,
@@ -388,6 +395,16 @@ fn pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+fn pass_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    pass: &Pass,
+) -> wgpu::RenderPipeline {
+    let constants: Vec<_> = pass.constants.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+    pipeline(device, layout, module, ("lg_vs", "lg_fs"), CANVAS.into(), &constants)
 }
 
 fn blit_pipeline(
@@ -401,7 +418,13 @@ fn blit_pipeline(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    pipeline(device, &layout, module, ("vs", "fs"), format, &[])
+    // Blended, for the rounded corners' antialiasing over what Rune drew under the slot.
+    let target = wgpu::ColorTargetState {
+        format,
+        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    };
+    pipeline(device, &layout, module, ("vs", "fs"), target, &[])
 }
 
 impl GpuPass {
@@ -416,7 +439,6 @@ impl GpuPass {
             label: Some(&pass.label),
             source: wgpu::ShaderSource::Wgsl(pass.wgsl().into()),
         });
-        let constants: Vec<_> = pass.constants.iter().map(|(n, v)| (n.as_str(), *v)).collect();
         let blank = Frames::blank();
         let frames = pass.source.as_ref().unwrap_or(&blank);
         let atlas = Atlas {
@@ -437,7 +459,9 @@ impl GpuPass {
         let atlas = (0, upload_atlas(device, queue, &atlas));
         let group = bind_source(device, source_layout, &source, &source_params, &atlas.1, &ascii_params);
         GpuPass {
-            pipeline: pipeline(device, layout, &module, ("lg_vs", "lg_fs"), CANVAS, &constants),
+            pipeline: pass_pipeline(device, layout, &module, pass),
+            module,
+            constants: pass.constants.clone(),
             globals: uniform_buffer(device, &Lychgate::default()),
             source,
             source_size: [frames.width, frames.height],
@@ -448,9 +472,9 @@ impl GpuPass {
         }
     }
 
-    fn update(
+    fn update<S: 'static>(
         &mut self,
-        f: &mut Frame<'_, State>,
+        f: &mut Frame<'_, S>,
         layout: &wgpu::BindGroupLayout,
         pass: &Pass,
         canvas: [u32; 2],

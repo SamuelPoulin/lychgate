@@ -14,6 +14,8 @@ lychgate check <name>
 
 `check` catches mistakes, not a shader too heavy for your GPU, which can stall the login screen: install themes you trust.
 
+Or in a window: **Lychgate** in your desktop's apps (on KDE, also System Settings › Colors & Themes), or `lychgate settings`. It previews each theme live, makes one from a picture or GIF of yours, and tunes the settings below. Apply asks for an administrator's password, then has the login screen's user load the change before putting it in place; `lychgate rollback` undoes the last one, and again redoes it.
+
 Some themes have settings: the `override` constants in their shaders. Set them by theme:
 
 ```toml

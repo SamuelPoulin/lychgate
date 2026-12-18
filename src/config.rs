@@ -13,7 +13,7 @@ pub const FILE: &str = "/etc/lychgate/config.toml";
 /// A theme's settings: values for the `override` constants in its shaders, by name.
 pub type Params = BTreeMap<String, f64>;
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
     /// A theme's name, looked up in `/etc/lychgate/themes` then the bundled ones, or a folder.
@@ -49,13 +49,14 @@ impl Config {
         })
     }
 
-    /// No file is the defaults.
-    pub fn load() -> Result<Config> {
-        match std::fs::read_to_string(FILE) {
+    /// The config at `path`, else the system's. No file is the defaults.
+    pub fn load(path: Option<&Path>) -> Result<Config> {
+        let path = path.unwrap_or(Path::new(FILE));
+        match std::fs::read_to_string(path) {
             Ok(text) => Config::parse(&text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(source) => Err(Error::Io {
-                path: Path::new(FILE).into(),
+                path: path.into(),
                 source,
             }),
         }
