@@ -150,8 +150,8 @@ pub struct State {
     pub session: String,
     /// What the auto size comes to on this machine's main screen.
     pub auto_zoom: f32,
-    /// That greetd runs Lychgate and the configured theme loads, or what's wrong.
-    pub status: Result<String, String>,
+    /// Why the login screen won't show what's configured, and the fix, if it won't.
+    pub problem: Option<String>,
     /// What the last Apply, or something that couldn't be done, came to.
     pub notice: Option<Result<String, String>>,
     /// Glass with rounded corners whatever the desktop: `--glass`, for screenshots of the window
@@ -327,7 +327,7 @@ impl State {
                 let Some(said) = s.noted(done) else { return };
                 s.applied = Config::load(None).unwrap_or(next);
                 s.forget(&id);
-                s.status = status(s);
+                s.problem = problem(s);
                 s.notice = Some(Ok(format!("{said} · lychgate rollback brings it back")));
             });
         });
@@ -416,7 +416,7 @@ impl State {
         // The themes made or changed here are installed now: they're drawn from there.
         self.unstage();
         self.reload();
-        self.status = status(self);
+        self.problem = problem(self);
         self.notice = Some(Ok(format!("{said} · shows at the next login")));
     }
 
@@ -784,19 +784,19 @@ fn decode(path: &Path, w: u32, h: u32) -> Option<(u32, u32, Vec<u8>)> {
     Some((image.width(), image.height(), image.into_raw()))
 }
 
-/// Whether greetd runs Lychgate and the configured theme loads, in one line, or the problem and
-/// its fix.
-fn status(s: &State) -> Result<String, String> {
+/// Why the login screen won't show what's configured, and the fix: greetd doesn't run Lychgate, or
+/// the configured theme can't load.
+fn problem(s: &State) -> Option<String> {
     let theme = &s.applied.theme;
     let entry = s.themes.iter().find(|e| &e.id == theme);
     let dm = fs::read_link("/etc/systemd/system/display-manager.service")
         .is_ok_and(|p| p.to_string_lossy().contains("greetd"));
     let runs = fs::read_to_string("/etc/greetd/config.toml").is_ok_and(|t| t.contains("lychgate"));
     match (dm, runs, entry.and_then(|e| e.error.as_ref())) {
-        (false, _, _) => Err("greetd isn't the login manager: sudo systemctl enable greetd".into()),
-        (_, false, _) => Err("greetd doesn't run lychgate: run scripts/install.sh".into()),
-        (_, _, Some(e)) => Err(format!("{theme} can't load, so the login screen is plain: {e}")),
-        _ => Ok(format!("greetd runs lychgate · {theme} loads")),
+        (false, _, _) => Some("greetd isn't the login manager: sudo systemctl enable greetd".into()),
+        (_, false, _) => Some("greetd doesn't run lychgate: run scripts/install.sh".into()),
+        (_, _, Some(e)) => Some(format!("{theme} can't load, so the login screen is plain: {e}")),
+        _ => None,
     }
 }
 
@@ -960,7 +960,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
         user,
         session,
         auto_zoom: 1.0,
-        status: Ok(String::new()),
+        problem: None,
         notice: None,
         glass: rune_args.iter().any(|a| a == "--glass"),
         deleting: None,
@@ -976,7 +976,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
         retune: None,
     };
     state.select(selected);
-    state.status = status(&state);
+    state.problem = problem(&state);
 
     rune::set_app_id(APP_ID);
     let spec = AppSpec {
