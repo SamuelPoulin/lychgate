@@ -1,28 +1,30 @@
 #:schema https://raw.githubusercontent.com/SamuelPoulin/lychgate/main/docs/theme.schema.json
-# A GIF of your own as moving colour ASCII, over a dim copy of it.
+# A GIF of your own drawn only in characters: graded first, so its shapes read as ASCII rather
+# than a picture. The settings window's "ascii" style makes one from yours.
 version = 1
 name = "Your GIF, as ASCII"
 
 [ui]
-background = "#0c0804"
+background = "#000000"
 text = "#fff4e0"
-muted = "#fff4e0a0"
+muted = "#fff4e066"
 accent = "#f0a050"
-panel = "#0c0804e0"
+panel = "#000000c0"
 error = "#e0503c"
 
 [effects]
-fail = "flash"
+fail = "none"
 success = "fade"
 
 [[layer]]
-type = "image"
+type = "shader"
+file = "grade.wgsl"
 source = "ducks.gif"
-opacity = 0.45
 
 [[layer]]
 type = "ascii"
-source = "ducks.gif"
-charset = "  ..::=+"
-cell = 12
-edges = true
+charset = " .,:;i1tfLCG08@"
+cell = 9
+under = 0
+# Noto Sans Mono Bold (SIL OFL 1.1), cut down to the charset's glyphs.
+font = "NotoSansMono-Bold.ttf"

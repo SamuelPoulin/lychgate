@@ -103,6 +103,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(rail(s, &look)),
         )
         .child(bottom_bar(s, &look))
+        .children(s.deleting.as_deref().and_then(|id| deleting(s, &look, id)))
         // The window's edge, over everything: without a shadow, it's what outlines the window.
         .children((radius > 0.0).then(|| edge("window-edge", radius, look.edge)))
 }
@@ -350,15 +351,12 @@ fn theme_row(s: &State, look: &Look, i: usize, e: &Entry) -> El {
         .child(text(e.id.as_str()).font(mono(13.0)).color(color))
         .children(tag.map(|(t, c)| text(t).font(sans(11.0)).color(c)));
     let thumb = still(look, &e.thumb, e.colors.background, on, 72.0, 45.0);
-    // The chosen theme of yours can be deleted, unless it's the last: at once if it was made
-    // here, else when Apply removes it.
+    // The chosen theme of yours can be deleted, unless it's the last, once a dialog asks.
     let delete = (on && e.origin == Origin::Yours && s.themes.len() > 1).then(|| {
-        let help = match e.staged {
-            Some(Staged::New) => "it isn't installed yet, so it goes at once".into(),
-            _ => format!("Apply removes it from {}; Revert keeps it", super::yours().display()),
-        };
-        let label = format!("delete {}", e.id);
-        small(look, "delete".into(), label, "delete", State::remove).help(help)
+        let id = e.id.clone();
+        small(look, "delete".into(), format!("delete {id}"), "delete", move |s| {
+            s.deleting = Some(id.clone());
+        })
     });
     let key = format!("theme-{}", e.id);
     list_row(look, key, "radio", &e.id, thumb, name, description)
@@ -366,6 +364,61 @@ fn theme_row(s: &State, look: &Look, i: usize, e: &Entry) -> El {
         .fill(if on { look.raised } else { Color::TRANSPARENT })
         .on_press(move |s: &mut State| s.select(i))
         .children(delete)
+}
+
+/// Asks before deleting a theme of yours, which then goes at once: no Apply, no Revert.
+fn deleting(s: &State, look: &Look, id: &str) -> Option<El> {
+    let e = s.themes.iter().find(|e| e.id == id)?;
+    let about = if e.staged == Some(Staged::New) {
+        "It was never added to the login screen, so it's gone for good.".to_string()
+    } else {
+        let instead = (s.applied.theme == id).then(|| s.instead_of(id)).flatten();
+        let instead = instead
+            .map(|t| format!(" The login screen shows {t} instead."))
+            .unwrap_or_default();
+        let at = super::yours().join(id);
+        format!("It leaves {} once you enter your password.{instead}", at.display())
+    };
+    let undo = (e.staged != Some(Staged::New)).then(|| {
+        let says = |t: &str, font| text(t).font(font).color(look.text2);
+        row()
+            .child(says("lychgate rollback", mono(12.0)))
+            .child(says(" brings it back.", sans(12.5)))
+    });
+    let title = format!("Delete {id}?");
+    let confirm = button(look, "confirm-delete", "Delete", true, |s, _| s.delete())
+        .fill(look.error)
+        .border(1.0, look.error)
+        .hover(look.error.mix(look.on_accent, 0.12));
+    let dialog = col()
+        .key("delete-dialog")
+        .role("alertdialog")
+        .label(title.as_str())
+        .modal(true, |s: &mut State| s.deleting = None)
+        .w(380.0)
+        .padding(22.0)
+        .gap(10.0)
+        .fill(look.side)
+        .radius(12.0)
+        .border(1.0, look.line)
+        .shadow(8.0, 28.0, Color::BLACK.alpha(0.4))
+        .child(text(title).font(strong(15.0)).color(look.text))
+        .child(text(about).font(sans(12.5)).color(look.text2).wrap())
+        .children(undo)
+        .child(
+            row()
+                .mt(8.0)
+                .gap(10.0)
+                .justify_end()
+                .child(button(look, "cancel-delete", "Cancel", false, |s, _| s.deleting = None))
+                .child(confirm),
+        );
+    Some(
+        fill(el().key("delete-veil"))
+            .center()
+            .fill(Color::BLACK.alpha(0.4))
+            .child(dialog),
+    )
 }
 
 fn new_row(look: &Look) -> El {

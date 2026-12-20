@@ -1,5 +1,7 @@
 # Themes
 
+![lychgate settings](gallery/settings.avif)
+
 ```toml
 # /etc/lychgate/config.toml
 theme = "candlewake"
