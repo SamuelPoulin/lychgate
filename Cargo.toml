@@ -17,7 +17,7 @@ hot = ["rune/hot"]
 rune = { git = "https://github.com/anomalyco/rune", rev = "72f309740cad69de3f8014f798c15426f5bc4a12", features = ["tooling"] }
 ab_glyph = "0.2"
 bytemuck = { version = "1.25", features = ["derive"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 naga = { version = "~30.0.1", default-features = false, features = ["wgsl-in", "spv-out"] }
 schemars = "1"

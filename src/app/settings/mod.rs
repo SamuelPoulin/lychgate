@@ -881,9 +881,9 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         _ => {}
     }
     s.shake.set([s.screen.shake() * 0.5, 0.0]);
-    let now = chrono::Local::now();
-    s.clock = now.format("%H:%M").to_string();
-    s.date = now.format("%a %d %b").to_string().to_lowercase();
+    let now = jiff::ZonedDateTime::now();
+    s.clock = now.strftime("%H:%M").to_string();
+    s.date = now.strftime("%a %d %b").to_string().to_lowercase();
     tx.wake_after(Duration::from_secs_f64(1.0 / THEME_FPS));
     true
 }
