@@ -158,7 +158,10 @@ fn preview(s: &State, look: &Look, w: f32, h: f32) -> El {
         .size(w, h)
         // Rounded as the window is: the backdrop's blit cuts the corners (`blit.wgsl`).
         .child(fill(effect(PREVIEW).key("preview-theme").radius(look::RADIUS)))
-        .child(fill(form(s, w / SCREEN[0])))
+        .child(fill(form(
+            s,
+            w / SCREEN[0] * s.draft.scale.map_or(1.0, |z| z.clamp(0.5, 4.0) / s.auto_zoom),
+        )))
         .child(edge("preview-edge", look::RADIUS, look.line))
 }
 
@@ -534,7 +537,12 @@ fn number(v: f64) -> String {
 /// How big the form is drawn: from the screen, or a fixed zoom.
 fn size_row(s: &State, look: &Look) -> El {
     let auto = format!("auto draws the form at {}× on this screen", s.auto_zoom);
-    let sizes = [None, Some(1.0), Some(1.5), Some(2.0)].map(|k| {
+    let mut sizes = vec![None, Some(1.0), Some(1.5), Some(2.0)];
+    // A configured size between the chips gets its own, while it's the one chosen.
+    if !sizes.contains(&s.draft.scale) {
+        sizes.push(s.draft.scale);
+    }
+    let sizes = sizes.into_iter().map(|k| {
         let label = k.map_or("auto".into(), |k: f32| format!("{k}×"));
         chip(look, format!("size-{label}"), &label, s.draft.scale == k).on_press(move |s: &mut State| s.draft.scale = k)
     });

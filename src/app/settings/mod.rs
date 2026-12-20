@@ -999,7 +999,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
         handle.update(|s: &mut State, _| {
             let displays = rune::displays();
             if let Some(main) = displays.iter().find(|d| d.primary).or(displays.first()) {
-                s.auto_zoom = s.applied.zoom(main.size.1, main.scale);
+                s.auto_zoom = Config::default().zoom(main.size.1, main.scale);
             }
         })
     };
