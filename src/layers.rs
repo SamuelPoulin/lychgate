@@ -178,6 +178,15 @@ impl Pass {
                 causes.map(|c| c.to_string()).collect::<Vec<_>>().join(": "),
             )
         })?;
+        // The engine's layout has only the prelude's bindings (and the ascii pass's own).
+        let globals = &module.global_variables;
+        let own = globals.iter().map(|(h, g)| (globals.get_span(h), g)).find(|(s, g)| {
+            g.binding.is_some() && self.ascii.is_none() && s.to_range().is_some_and(|r| r.start < self.body.len())
+        });
+        if let Some((span, _)) = own {
+            let message = "shaders can't declare bindings; use the prelude's".into();
+            return Err(error(Some(span.location(&wgsl)), message));
+        }
         Ok((module, info))
     }
 
