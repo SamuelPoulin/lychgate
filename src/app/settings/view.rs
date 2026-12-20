@@ -678,29 +678,29 @@ fn name_step(s: &State, look: &Look, b: &Builder) -> El {
 // ─── The bar ────────────────────────────────────────────────────────────────────────────────
 
 fn bottom_bar(s: &State, look: &Look) -> El {
-    // Whether the login screen will show what's configured, in one quiet line.
-    let (status, color) = match &s.status {
-        Ok(m) => (m, look.text3),
-        Err(m) => (m, look.error),
-    };
-    let status = row()
-        .key("status")
-        .gap(8.0)
-        .center_y()
-        .shrink()
-        .child(el().size(6.0, 6.0).radius(3.0).fill(color))
-        .child(said(status, color));
-    row()
+    // Why the login screen won't show what's configured, if it won't.
+    let problem = s.problem.as_ref().map(|m| {
+        row()
+            .key("problem")
+            .gap(8.0)
+            .center_y()
+            .shrink()
+            .child(el().size(6.0, 6.0).radius(3.0).fill(look.error))
+            .child(said(m, look.error))
+    });
+    let bar = row()
         .key("bottom-bar")
         .h(BAR)
         .px(20.0)
         .center_y()
-        .justify_between()
         .gap(16.0)
         .fill(look.side)
-        .border_sides([1.0, 0.0, 0.0, 0.0], look.line)
-        .child(status)
-        .children(commit(s, look))
+        .border_sides([1.0, 0.0, 0.0, 0.0], look.line);
+    match problem {
+        Some(p) => bar.justify_between().child(p),
+        None => bar.justify_end(),
+    }
+    .children(commit(s, look))
 }
 
 /// A message in the bar: on two lines at most, the rest on hover.
