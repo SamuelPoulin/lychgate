@@ -423,7 +423,7 @@ impl AsGreeter {
 
 /// Makes a batch's change: the themes, then config.toml, each only once the login screen's user
 /// has loaded the result, and the themes removed set aside to roll back to. On any failure
-/// nothing has changed.
+/// nothing has changed, short of a crash while it goes in.
 pub fn apply(paths: &Paths, batch: &Batch, check: Check) -> Res<String> {
     let choices = batch.config.as_deref().map(Choices::parse).transpose()?;
     if choices.is_none() && batch.themes.is_empty() && batch.removed.is_empty() {
@@ -518,33 +518,67 @@ fn at(path: &Path) -> impl Fn(io::Error) -> String + '_ {
 }
 
 /// Swaps the staged themes and config in, and the removed themes out. Only the last change is
-/// kept to roll back to.
+/// kept to roll back to: its backups are set aside first and dropped once this one is in place.
+/// On an error the steps taken are undone, so short of a crash between them nothing changes.
 fn commit(paths: &Paths, staged: &[(String, PathBuf)], removed: &[String], config: Option<&Path>) -> io::Result<()> {
     let themes = paths.themes();
-    let _ = fs::remove_file(paths.etc.join("config.toml.prev"));
-    for (dir, _) in backups(&themes)? {
-        fs::remove_dir_all(dir)?;
-    }
-    for (id, dir) in staged {
-        let live = themes.join(id);
-        if live.exists() {
-            fs::rename(&live, themes.join(format!(".{id}.prev")))?;
+    let prev = paths.etc.join("config.toml.prev");
+    let (mut moved, mut copied) = (Vec::new(), false);
+    let mut put = || -> io::Result<usize> {
+        let mut old = vec![(prev.clone(), paths.etc.join(".config.toml.old"))];
+        for (dir, id) in backups(&themes)? {
+            old.push((dir, themes.join(format!(".{id}.old"))));
         }
-        fs::rename(dir, &live)?;
+        for (from, to) in old.into_iter().filter(|(from, _)| from.exists()) {
+            let _ = remove(&to); // Left by a crash.
+            mv(&mut moved, from, to)?;
+        }
+        let aside = moved.len();
+        for (id, dir) in staged {
+            let live = themes.join(id);
+            if live.exists() {
+                mv(&mut moved, live.clone(), themes.join(format!(".{id}.prev")))?;
+            }
+            mv(&mut moved, dir.clone(), live)?;
+        }
+        for id in removed {
+            mv(&mut moved, themes.join(id), themes.join(format!(".{id}.prev")))?;
+        }
+        if let Some(next) = config {
+            let live = paths.config();
+            if live.exists() {
+                fs::copy(&live, &prev)?;
+                copied = true;
+            }
+            fs::rename(next, &live)?;
+        }
+        Ok(aside)
+    };
+    let done = put();
+    if done.is_err() && copied {
+        let _ = fs::remove_file(&prev);
     }
-    for id in removed {
-        fs::rename(themes.join(id), themes.join(format!(".{id}.prev")))?;
+    match done {
+        Ok(aside) => moved[..aside].iter().for_each(|(_, old)| drop(remove(old))),
+        Err(_) => moved.iter().rev().for_each(|(from, to)| drop(fs::rename(to, from))),
     }
     sync_dir(&themes);
-    if let Some(next) = config {
-        let live = paths.config();
-        if live.exists() {
-            fs::copy(&live, paths.etc.join("config.toml.prev"))?;
-        }
-        fs::rename(next, &live)?;
-    }
     sync_dir(&paths.etc);
+    done.map(drop)
+}
+
+fn mv(moved: &mut Vec<(PathBuf, PathBuf)>, from: PathBuf, to: PathBuf) -> io::Result<()> {
+    fs::rename(&from, &to)?;
+    moved.push((from, to));
     Ok(())
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
 }
 
 /// The themes the last change replaced: `.<id>.prev` folders, with their ids.
@@ -589,6 +623,10 @@ pub fn rollback(paths: &Paths) -> Res<String> {
 }
 
 fn swap(live: &Path, prev: &Path) -> io::Result<()> {
+    // An empty folder stands for a theme that wasn't there: renaming over it takes the theme out.
+    if fs::read_dir(prev).is_ok_and(|mut d| d.next().is_none()) {
+        return if live.exists() { fs::rename(live, prev) } else { Ok(()) };
+    }
     let name = live.file_name().unwrap_or_default().to_string_lossy();
     let aside = live.with_file_name(format!(".{name}.swap"));
     let had = live.exists();
@@ -598,6 +636,8 @@ fn swap(live: &Path, prev: &Path) -> io::Result<()> {
     fs::rename(prev, live)?;
     if had {
         fs::rename(&aside, prev)?;
+    } else if live.is_dir() {
+        make_dir(prev)?;
     }
     Ok(())
 }
@@ -773,6 +813,8 @@ mod tests {
         rollback(&paths).unwrap();
         assert!(paths.themes().join("mine/theme.toml").is_file());
         assert!(fs::read_to_string(paths.config()).unwrap().contains("\"mine\""));
+        rollback(&paths).unwrap();
+        assert!(!paths.themes().join("mine").exists());
     }
 
     #[test]
@@ -796,5 +838,22 @@ mod tests {
         let nowhere = change(Some("theme = \"nowhere\"\n"), vec![]);
         assert!(apply(&paths, &nowhere, &pass).unwrap_err().contains("no theme nowhere"));
         assert!(rollback(&paths).is_err());
+
+        // A change that fails halfway in is undone, and the last change's backup is kept.
+        let png = || fs::read(paths.themes().join("mine/p.png")).unwrap();
+        apply(
+            &paths,
+            &change(None, vec![theme("mine", b"one"), theme("b", b"one")]),
+            &pass,
+        )
+        .unwrap();
+        apply(&paths, &change(None, vec![theme("mine", b"two")]), &pass).unwrap();
+        fs::write(paths.themes().join(".b.prev"), "").unwrap(); // Setting b aside fails, after mine is in.
+        let both = change(None, vec![theme("mine", b"three"), theme("b", b"two")]);
+        let e = apply(&paths, &both, &pass).unwrap_err();
+        assert!(e.contains("put the change in place"), "{e}");
+        assert_eq!(png(), b"two");
+        rollback(&paths).unwrap();
+        assert_eq!(png(), b"one");
     }
 }
