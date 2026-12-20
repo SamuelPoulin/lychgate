@@ -75,6 +75,8 @@ fn mistakes_say_what_is_wrong() {
         .contains("charset")
     );
     assert!(error(theme("[[layer]]\ntype = \"ascii\"\ncolor = [\"#000\"]\n", &[]).path()).contains("palette"));
+    let long = format!("[[layer]]\ntype = \"ascii\"\ncharset = \"{}\"\n", ".".repeat(257));
+    assert!(error(theme(&long, &[]).path()).contains("charset has 2 to 256"));
     assert!(error(theme("[ui.font]\nfile = \"gone.ttf\"\nfamily = \"Gone\"\n", &[]).path()).contains("gone.ttf"));
     let old = tempfile::tempdir().unwrap();
     std::fs::write(old.path().join(theme::FILE), "version = 0\nname = \"old\"\n").unwrap();
@@ -90,6 +92,17 @@ fn a_shader_error_points_at_its_own_file_and_line() {
     );
     let err = error(dir.path());
     assert!(err.starts_with("layer 1: bg.wgsl:3:") && err.contains("nope"), "{err}");
+    let wgsl = "@group(2) @binding(0) var<uniform> extra: vec4<f32>;\n\
+        fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> { return extra; }\n";
+    let dir = theme(
+        "[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\n",
+        &[("bg.wgsl", wgsl)],
+    );
+    let err = error(dir.path());
+    assert!(
+        err.starts_with("layer 1: bg.wgsl:1:") && err.contains("bindings"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -187,30 +200,4 @@ fn a_theme_lists_its_shader_settings_with_defaults_and_notes() {
     assert_eq!(found[1].note.as_deref(), Some("how far above the disk we look from"));
     let plain = lychgate::theme::Theme::load(std::path::Path::new("themes/plain")).unwrap();
     assert!(lychgate::layers::overrides(&plain).unwrap().is_empty());
-}
-
-#[test]
-fn a_shader_binding_outside_the_prelude_is_refused() {
-    // The GPU refuses the pipeline against the engine's fixed layout, and the login screen with it.
-    let wgsl = "@group(2) @binding(0) var<uniform> extra: vec4<f32>;\n\
-        fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> { return extra; }\n";
-    let dir = theme(
-        "[[layer]]\ntype = \"shader\"\nfile = \"bg.wgsl\"\n",
-        &[("bg.wgsl", wgsl)],
-    );
-    assert!(
-        layers::load(dir.path(), &Params::new()).is_err(),
-        "check accepts @group(2)"
-    );
-}
-
-#[test]
-fn a_charset_too_long_for_the_glyph_atlas_is_refused() {
-    // One glyph per pixel at least: 40000 is wider than GPUs allow a texture (32768 here).
-    let charset = ".:".repeat(20_000);
-    let dir = theme(&format!("[[layer]]\ntype = \"ascii\"\ncharset = \"{charset}\"\n"), &[]);
-    assert!(
-        layers::load(dir.path(), &Params::new()).is_err(),
-        "check accepts 40000 characters"
-    );
 }
