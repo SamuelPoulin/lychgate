@@ -234,11 +234,6 @@ impl State {
         changes(&self.applied, &self.draft) + staged
     }
 
-    /// How big `config` draws the form on the main screen.
-    pub fn zoom(&self, config: &Config) -> f32 {
-        config.zoom(self.display.0, self.display.1)
-    }
-
     pub fn select(&mut self, i: usize) {
         if i >= self.themes.len() {
             return;

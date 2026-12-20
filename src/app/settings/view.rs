@@ -161,7 +161,7 @@ fn preview(s: &State, look: &Look, w: f32, h: f32) -> El {
         .child(fill(effect(PREVIEW).key("preview-theme").radius(look::RADIUS)))
         .child(fill(form(
             s,
-            w / SCREEN[0] * s.zoom(&s.draft) / s.zoom(&Config::default()),
+            w / SCREEN[0] * s.draft.over_auto(s.display.0, s.display.1),
         )))
         .child(edge("preview-edge", look::RADIUS, look.line))
 }
@@ -538,7 +538,10 @@ fn number(v: f64) -> String {
 
 /// How big the form is drawn: from the screen, or a fixed zoom.
 fn size_row(s: &State, look: &Look) -> El {
-    let auto = format!("auto draws the form at {}× on this screen", s.zoom(&Config::default()));
+    let auto = format!(
+        "auto draws the form at {}× on this screen",
+        Config::default().zoom(s.display.0, s.display.1)
+    );
     let mut sizes = vec![None, Some(1.0), Some(1.5), Some(2.0)];
     // A configured size between the chips gets its own, while it's the one chosen.
     if !sizes.contains(&s.draft.scale) {
