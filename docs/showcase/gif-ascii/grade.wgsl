@@ -1,24 +1,23 @@
-// Ducks: grades the GIF for the ASCII layer above it, the way Hagstone's shader draws for its
-// own. Flat cel shading would come out as slabs of one glyph, so the shading inside each shape
-// is pulled out into ramps, dark ink lines become empty cells, and only highlights (eyes,
-// towels, splashes) are bright enough for the densest glyphs.
+// Grades the picture for the ASCII layer above it. Flat colour would come out as slabs of one
+// glyph, so the shading inside each shape is pulled out into ramps, dark lines become empty
+// cells, and only highlights are bright enough for the densest glyphs. Made by Lychgate's
+// settings window from Ducks's grade.
 
-// Settings, from `[params.gif-ascii]` in /etc/lychgate/config.toml.
+// Settings, from this theme's `[params]` in /etc/lychgate/config.toml.
 override BLACK: f32 = 0.07;    // brightness that becomes empty space
 override WHITE: f32 = 1.14;    // brightness that becomes the densest glyph
 override RELIEF: f32 = 1.6;    // how much shading inside shapes is pulled out
 override INK: f32 = 0.65;      // how much dark lines cut through
-override SATURATE: f32 = 1.8;
-// Blur sizes in points on screen, whatever the GIF's resolution: FINE for the colour each
-// cell takes, WIDE for the surroundings it is compared against.
-override FINE: f32 = 3.75;
-override WIDE: f32 = 60.0;
+override SATURATE: f32 = 1.8;  // how strong the colours are
+// Blur sizes in points on screen, whatever the picture's resolution.
+override FINE: f32 = 3.75;     // for the colour each cell takes
+override WIDE: f32 = 60.0;     // for the surroundings it is compared against
 
 fn luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.299, 0.587, 0.114));
 }
 
-// Brightness that counts saturated colours too, so the teal water holds up beside the ducks.
+// Brightness that counts saturated colours too, so they hold up beside the bright ones.
 fn value(c: vec3<f32>) -> f32 {
     return mix(luma(c), max(c.r, max(c.g, c.b)), 0.6);
 }
@@ -35,12 +34,12 @@ fn shade(uv: vec2<f32>, px: vec2<f32>) -> vec4<f32> {
     let wide = value(src_lod(uv, lod_for(WIDE)).rgb);
 
     // Local contrast: shading becomes a ramp of glyphs. Lines darker than their surroundings
-    // become gaps; bright details like eyes are left alone.
+    // become gaps; bright details are left alone.
     let relief = l + RELIEF * (l - wide);
     let ink = smoothstep(0.04, 0.18, wide - l) * INK;
 
-    // Whites (eyes, towels, splashes) are the GIF's few details small enough to vanish in a cell,
-    // so they go straight to the densest glyph.
+    // Near-whites are the details small enough to vanish in a cell, so they go straight to the
+    // densest glyph.
     let white = smoothstep(0.62, 0.85, min(c.r, min(c.g, c.b)));
     let tone = max(smoothstep(BLACK, WHITE, relief) * (1.0 - ink), white) * (1.0 - 0.7 * lg.fail);
     let hue = max(mix(vec3<f32>(luma(c)), c, SATURATE), vec3<f32>(0.0));
