@@ -312,10 +312,7 @@ pub fn run(theme: Option<String>, config: Option<std::path::PathBuf>, rune_args:
     };
     start(config, backend, machine, opened, gpu, config_error)
         // As the system greeter it is the whole screen; cage draws no title bar, so neither do we.
-        .window_options(rune::WindowOptions {
-            borderless: greeter,
-            ..Default::default()
-        })
+        .window_options(rune::WindowOptions::default().borderless(greeter))
         .full_screen(greeter)
         .args(rune_args)
         .run();

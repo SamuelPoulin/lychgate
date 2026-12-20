@@ -36,7 +36,7 @@ fn stack(top: El, bottom: El) -> El {
 }
 
 fn quiet(look: &Look, words: impl Into<String>) -> El {
-    text(words).font(sans(11.5)).color(look.text3)
+    text(words.into()).font(sans(11.5)).color(look.text3)
 }
 
 /// A group under a heading, its rows `gap` apart and at least 8 below the heading.

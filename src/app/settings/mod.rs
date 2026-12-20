@@ -1006,10 +1006,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
     app.init(move || state)
         .titlebar(Titlebar::new(look::HEADER))
         // See-through, for the glass and the rounded corners: the view keeps it opaque elsewhere.
-        .window_options(WindowOptions {
-            transparent: true,
-            ..WindowOptions::default()
-        })
+        .window_options(WindowOptions::default().transparent(true))
         .on_ready(move |_| measure())
         .compositor(backdrop)
         .args(rune_args)
