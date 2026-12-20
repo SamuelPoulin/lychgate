@@ -15,7 +15,6 @@ hot = ["rune/hot"]
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "2ce0f68c6c52c4e37d70489b030d0d0f74b4067d", features = ["tooling"] }
-ab_glyph = "0.2"
 bytemuck = { version = "1.25", features = ["derive"] }
 jiff = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
@@ -23,9 +22,11 @@ naga = { version = "~30.0.1", default-features = false, features = ["wgsl-in", "
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+skrifa = "0.44"
 toml = "0.9"
 greetd_ipc = { version = "0.10", features = ["sync-codec"] }
 zeroize = "1"
+zeno = "0.3"
 csscolorparser = { version = "0.9", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 pollster = "1"
