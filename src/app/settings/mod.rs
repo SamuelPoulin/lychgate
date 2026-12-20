@@ -157,8 +157,8 @@ pub struct State {
     /// Glass with rounded corners whatever the desktop: `--glass`, for screenshots of the window
     /// as GNOME shows it, its blur behind it.
     pub glass: bool,
-    /// Your installed themes taken off the list, for Apply to remove.
-    pub removed: Vec<String>,
+    /// The theme of yours a dialog asks whether to delete.
+    pub deleting: Option<String>,
     pub builder: Option<Builder>,
     pub new_name: TextEdit,
     /// The stage's size as laid out: the preview fits in it.
@@ -228,11 +228,10 @@ impl State {
         self.draft.params.get(id).is_some_and(|p| p.contains_key(&o.name))
     }
 
-    /// How many things Apply would change: values in config.toml, and themes made, changed or
-    /// removed.
+    /// How many things Apply would change: values in config.toml, and themes made or changed.
     pub fn changes(&self) -> usize {
         let staged = self.themes.iter().filter(|e| e.staged.is_some()).count();
-        changes(&self.applied, &self.draft) + staged + self.removed.len()
+        changes(&self.applied, &self.draft) + staged
     }
 
     pub fn select(&mut self, i: usize) {
@@ -284,35 +283,75 @@ impl State {
         }
     }
 
-    /// Takes the chosen theme, one of yours, off the list: one made here is gone at once, an
-    /// installed one is removed by Apply, and Revert brings it back. The login screen's theme
-    /// becomes the installed one, or the first, if it was this one.
-    pub fn remove(&mut self) {
-        if self.entry().origin != Origin::Yours || self.themes.len() < 2 {
+    /// The theme the login screen shows if `id` goes: the first other one.
+    pub fn instead_of(&self, id: &str) -> Option<&str> {
+        self.themes.iter().map(|e| e.id.as_str()).find(|&t| t != id)
+    }
+
+    /// Deletes the theme the dialog asked about, at once and with nothing else pending: one made
+    /// here from the cache, an installed one through the helper, which keeps it for `lychgate
+    /// rollback`. If the login screen shows it, it shows the first other theme instead.
+    pub fn delete(&mut self) {
+        let Some(id) = self.deleting.take() else { return };
+        let Some(e) = self.themes.iter().find(|e| e.id == id) else {
+            return;
+        };
+        if e.staged == Some(Staged::New) {
+            return self.forget(&id);
+        }
+        if self.applying {
             return;
         }
-        let e = self.themes.remove(self.selected);
+        if rune::is_headless() {
+            self.notice = Some(Err("a headless run doesn't delete".into()));
+            return;
+        }
+        let mut next = self.applied.clone();
+        let config = (next.theme == id).then(|| {
+            next.theme = self.instead_of(&id).unwrap_or_default().to_string();
+            next.params.remove(&id);
+            draft_toml(&next)
+        });
+        let batch = Batch {
+            config,
+            themes: Vec::new(),
+            removed: vec![id.clone()],
+        };
+        let Some(handle) = self.handle.clone() else { return };
+        self.applying = true;
+        self.notice = None;
+        std::thread::spawn(move || {
+            let done = as_root("apply", Some(&batch.encode()));
+            handle.update(move |s: &mut State, _| {
+                s.applying = false;
+                let Some(said) = s.noted(done) else { return };
+                s.applied = Config::load(None).unwrap_or(next);
+                s.forget(&id);
+                s.status = status(s);
+                s.notice = Some(Ok(format!("{said} · lychgate rollback brings it back")));
+            });
+        });
+    }
+
+    /// Takes `id` off the list, with the window's copy of it and its settings, and shows the
+    /// login screen's theme.
+    fn forget(&mut self, id: &str) {
+        let Some(i) = self.themes.iter().position(|e| e.id == id) else {
+            return;
+        };
+        let e = self.themes.remove(i);
         if e.staged.is_some() {
             let _ = fs::remove_dir_all(&e.dir);
         }
-        if e.staged != Some(Staged::New) {
-            self.removed.push(e.id.clone());
-        }
-        self.draft.params.remove(&e.id);
+        self.draft.params.remove(id);
         let i = self.themes.iter().position(|t| t.id == self.applied.theme);
         self.select(i.unwrap_or(0));
     }
 
-    /// Forgets every change: config.toml's values, and the themes made, changed or removed here.
+    /// Forgets every change: config.toml's values, and the themes made or changed here.
     pub fn revert(&mut self) {
         self.draft = self.applied.clone();
         self.themes.retain(|e| e.staged != Some(Staged::New));
-        for id in std::mem::take(&mut self.removed) {
-            let e = Entry::load(id.clone(), yours().join(id), Origin::Yours);
-            fill_stills([&e]);
-            self.themes.push(e);
-        }
-        sort(&mut self.themes);
         self.unstage();
         let i = self.themes.iter().position(|e| e.id == self.draft.theme);
         self.select(i.unwrap_or(0));
@@ -366,7 +405,7 @@ impl State {
         Ok(Batch {
             config,
             themes,
-            removed: self.removed.clone(),
+            removed: Vec::new(),
         })
     }
 
@@ -374,7 +413,6 @@ impl State {
         self.applying = false;
         let Some(said) = self.noted(done) else { return };
         self.applied = Config::load(None).unwrap_or_else(|_| self.draft.clone());
-        self.removed.clear();
         // The themes made or changed here are installed now: they're drawn from there.
         self.unstage();
         self.reload();
@@ -494,7 +532,7 @@ impl State {
     /// A folder name for a theme called `name`, free among the themes here.
     pub fn free_id(&self, name: &str) -> String {
         let base = builder::slug(name);
-        let taken = |id: &str| self.themes.iter().any(|e| e.id == id) || self.removed.iter().any(|r| r == id);
+        let taken = |id: &str| self.themes.iter().any(|e| e.id == id);
         let mut id = base.clone();
         let mut n = 2;
         while taken(&id) {
@@ -925,7 +963,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
         status: Ok(String::new()),
         notice: None,
         glass: rune_args.iter().any(|a| a == "--glass"),
-        removed: Vec::new(),
+        deleting: None,
         builder: None,
         new_name: TextEdit::new(""),
         stage: [SIZE.0 - RAIL, SIZE.1 - look::HEADER - BAR],
