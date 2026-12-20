@@ -167,7 +167,7 @@ pub struct Ascii {
     pub opacity: f32,
     /// Characters from dark to bright.
     #[serde(default = "charset")]
-    #[schemars(length(min = 2, max = 256))]
+    #[schemars(length(min = 2, max = MAX_CHARSET))]
     pub charset: String,
     /// Character height in points.
     #[serde(default = "cell")]
