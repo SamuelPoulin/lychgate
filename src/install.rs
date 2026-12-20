@@ -521,50 +521,66 @@ fn at(path: &Path) -> impl Fn(io::Error) -> String + '_ {
 /// kept to roll back to: its backups are set aside first and dropped once this one is in place.
 /// On an error the steps taken are undone, so short of a crash between them nothing changes.
 fn commit(paths: &Paths, staged: &[(String, PathBuf)], removed: &[String], config: Option<&Path>) -> io::Result<()> {
+    let (mut old, mut new) = (Vec::new(), Vec::new());
+    let done = set_aside(paths, &mut old).and_then(|()| put(paths, staged, removed, config, &mut new));
+    if done.is_ok() {
+        old.iter().for_each(|(_, to)| drop(remove(to)));
+    } else {
+        old.iter()
+            .chain(&new)
+            .rev()
+            .for_each(|(from, to)| drop(fs::rename(to, from)));
+    }
+    sync_dir(&paths.themes());
+    sync_dir(&paths.etc);
+    done
+}
+
+/// Moves the last change's backups to `.old`, out of the way of this one's.
+fn set_aside(paths: &Paths, moved: &mut Vec<(PathBuf, PathBuf)>) -> io::Result<()> {
     let themes = paths.themes();
-    let prev = paths.etc.join("config.toml.prev");
-    let (mut moved, mut copied) = (Vec::new(), false);
-    let mut put = || -> io::Result<usize> {
-        let mut old = vec![(prev.clone(), paths.etc.join(".config.toml.old"))];
-        for (dir, id) in backups(&themes)? {
-            old.push((dir, themes.join(format!(".{id}.old"))));
+    let mut old = vec![(paths.etc.join("config.toml.prev"), paths.etc.join(".config.toml.old"))];
+    for (dir, id) in backups(&themes)? {
+        old.push((dir, themes.join(format!(".{id}.old"))));
+    }
+    for (from, to) in old.into_iter().filter(|(from, _)| from.exists()) {
+        let _ = remove(&to); // Left by a crash.
+        mv(moved, from, to)?;
+    }
+    Ok(())
+}
+
+fn put(
+    paths: &Paths,
+    staged: &[(String, PathBuf)],
+    removed: &[String],
+    config: Option<&Path>,
+    moved: &mut Vec<(PathBuf, PathBuf)>,
+) -> io::Result<()> {
+    let themes = paths.themes();
+    for (id, dir) in staged {
+        let live = themes.join(id);
+        if live.exists() {
+            mv(moved, live.clone(), themes.join(format!(".{id}.prev")))?;
         }
-        for (from, to) in old.into_iter().filter(|(from, _)| from.exists()) {
-            let _ = remove(&to); // Left by a crash.
-            mv(&mut moved, from, to)?;
-        }
-        let aside = moved.len();
-        for (id, dir) in staged {
-            let live = themes.join(id);
-            if live.exists() {
-                mv(&mut moved, live.clone(), themes.join(format!(".{id}.prev")))?;
-            }
-            mv(&mut moved, dir.clone(), live)?;
-        }
-        for id in removed {
-            mv(&mut moved, themes.join(id), themes.join(format!(".{id}.prev")))?;
-        }
-        if let Some(next) = config {
-            let live = paths.config();
-            if live.exists() {
-                fs::copy(&live, &prev)?;
-                copied = true;
-            }
-            fs::rename(next, &live)?;
-        }
-        Ok(aside)
+        mv(moved, dir.clone(), live)?;
+    }
+    for id in removed {
+        mv(moved, themes.join(id), themes.join(format!(".{id}.prev")))?;
+    }
+    let Some(next) = config else { return Ok(()) };
+    // Copied rather than moved, so config.toml is never missing.
+    let (live, prev) = (paths.config(), paths.etc.join("config.toml.prev"));
+    let copied = if live.exists() {
+        fs::copy(&live, &prev).map(drop)
+    } else {
+        Ok(())
     };
-    let done = put();
-    if done.is_err() && copied {
+    let done = copied.and_then(|()| fs::rename(next, &live));
+    if done.is_err() {
         let _ = fs::remove_file(&prev);
     }
-    match done {
-        Ok(aside) => moved[..aside].iter().for_each(|(_, old)| drop(remove(old))),
-        Err(_) => moved.iter().rev().for_each(|(from, to)| drop(fs::rename(to, from))),
-    }
-    sync_dir(&themes);
-    sync_dir(&paths.etc);
-    done.map(drop)
+    done
 }
 
 fn mv(moved: &mut Vec<(PathBuf, PathBuf)>, from: PathBuf, to: PathBuf) -> io::Result<()> {
