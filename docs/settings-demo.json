@@ -1,0 +1,15 @@
+[
+  {"t": 1.6, "type": "tap", "key": "theme-candlewake"},
+  {"t": 3.2, "type": "tap", "key": "theme-hagstone"},
+  {"t": 4.0, "type": "drag", "key": "value-ROLL", "dx": -360, "dur": 1.2},
+  {"t": 6.0, "type": "tap", "key": "theme-ducks"},
+  {"t": 6.7, "type": "scroll", "key": "rail", "dy": -240, "dur": 0.4},
+  {"t": 7.3, "type": "drag", "key": "value-RELIEF", "dx": -110, "dur": 0.8},
+  {"t": 8.6, "type": "tap", "key": "new-theme"},
+  {"t": 9.4, "type": "tap", "key": "choose"},
+  {"t": 9.8, "type": "file-dialog", "path": "docs/showcase/picture/wallpaper.jpg"},
+  {"t": 10.8, "type": "tap", "key": "style-ascii"},
+  {"t": 11.6, "type": "tap", "key": "name"},
+  {"t": 11.8, "type": "type", "text": "Bathhouse", "every": 0.11},
+  {"t": 13.4, "type": "tap", "key": "add"}
+]
