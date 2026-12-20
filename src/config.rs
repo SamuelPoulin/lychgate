@@ -76,4 +76,9 @@ impl Config {
             None => (height as f32 / 1080.0).round().max(1.0),
         }
     }
+
+    /// How much bigger than auto the form is drawn on this screen.
+    pub fn over_auto(&self, height: u32, scale: f64) -> f32 {
+        self.zoom(height, scale) / Config::default().zoom(height, scale)
+    }
 }

@@ -69,6 +69,10 @@ fn big_screens_zoom_unless_the_compositor_scales() {
     assert_eq!(auto.zoom(2160, 1.0), 2.0);
     assert_eq!(auto.zoom(2160, 2.0), 1.0);
     assert_eq!(Config::parse("scale = 1.5").unwrap().zoom(1080, 1.0), 1.5);
+    // The settings preview draws auto as is, and a fixed size against it.
+    assert_eq!(auto.over_auto(2160, 1.0), 1.0);
+    assert_eq!(Config::parse("scale = 1").unwrap().over_auto(2160, 1.0), 0.5);
+    assert_eq!(Config::parse("scale = 9").unwrap().over_auto(1080, 1.0), 4.0);
 }
 
 #[test]

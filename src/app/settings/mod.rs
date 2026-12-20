@@ -148,8 +148,8 @@ pub struct State {
     pub host: String,
     pub user: String,
     pub session: String,
-    /// What the auto size comes to on this machine's main screen.
-    pub auto_zoom: f32,
+    /// The main screen's height and scale, which the auto size comes from.
+    pub display: (u32, f64),
     /// Why the login screen won't show what's configured, and the fix, if it won't.
     pub problem: Option<String>,
     /// What the last Apply, or something that couldn't be done, came to.
@@ -299,13 +299,6 @@ impl State {
         if e.staged == Some(Staged::New) {
             return self.forget(&id);
         }
-        if self.applying {
-            return;
-        }
-        if rune::is_headless() {
-            self.notice = Some(Err("a headless run doesn't delete".into()));
-            return;
-        }
         let mut next = self.applied.clone();
         let config = (next.theme == id).then(|| {
             next.theme = self.instead_of(&id).unwrap_or_default().to_string();
@@ -317,19 +310,11 @@ impl State {
             themes: Vec::new(),
             removed: vec![id.clone()],
         };
-        let Some(handle) = self.handle.clone() else { return };
-        self.applying = true;
-        self.notice = None;
-        std::thread::spawn(move || {
-            let done = as_root("apply", Some(&batch.encode()));
-            handle.update(move |s: &mut State, _| {
-                s.applying = false;
-                let Some(said) = s.noted(done) else { return };
-                s.applied = Config::load(None).unwrap_or(next);
-                s.forget(&id);
-                s.problem = problem(s);
-                s.notice = Some(Ok(format!("{said} · lychgate rollback brings it back")));
-            });
+        self.send(batch, move |s, said| {
+            s.applied = Config::load(None).unwrap_or(next);
+            s.forget(&id);
+            s.problem = problem(s);
+            s.notice = Some(Ok(format!("{said} · lychgate rollback brings it back")));
         });
     }
 
@@ -373,23 +358,34 @@ impl State {
         done.map_err(|e| self.notice = Some(Err(e))).ok()
     }
 
-    /// Hands the change to the helper, which asks for an administrator's password, checks the
-    /// change as the login screen's user, and puts it in place. The window stays usable.
     pub fn apply(&mut self) {
+        if let Some(batch) = self.noted(self.batch()) {
+            self.send(batch, Self::applied_with);
+        }
+    }
+
+    /// Hands `batch` to the helper, which asks for an administrator's password, checks the
+    /// change as the login screen's user, and puts it in place; `then` gets what it did. The
+    /// window stays usable.
+    fn send(&mut self, batch: Batch, then: impl FnOnce(&mut State, String) + Send + 'static) {
         if self.applying {
             return;
         }
         if rune::is_headless() {
-            self.notice = Some(Err("a headless run doesn't apply".into()));
+            self.notice = Some(Err("a headless run doesn't change the login screen".into()));
             return;
         }
-        let Some(batch) = self.noted(self.batch()) else { return };
         let Some(handle) = self.handle.clone() else { return };
         self.applying = true;
         self.notice = None;
         std::thread::spawn(move || {
             let done = as_root("apply", Some(&batch.encode()));
-            handle.update(move |s: &mut State, _| s.applied_with(done));
+            handle.update(move |s: &mut State, _| {
+                s.applying = false;
+                if let Some(said) = s.noted(done) {
+                    then(s, said);
+                }
+            });
         });
     }
 
@@ -409,9 +405,7 @@ impl State {
         })
     }
 
-    fn applied_with(&mut self, done: Result<String, String>) {
-        self.applying = false;
-        let Some(said) = self.noted(done) else { return };
+    fn applied_with(&mut self, said: String) {
         self.applied = Config::load(None).unwrap_or_else(|_| self.draft.clone());
         // The themes made or changed here are installed now: they're drawn from there.
         self.unstage();
@@ -959,7 +953,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
         host,
         user,
         session,
-        auto_zoom: 1.0,
+        display: (1080, 1.0),
         problem: None,
         notice: None,
         glass: rune_args.iter().any(|a| a == "--glass"),
@@ -994,12 +988,12 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
     let app = App::new(spec);
     state.handle = Some(app.handle());
     let handle = app.handle();
-    // What the auto size comes to, from the main screen as the login screen measures it.
+    // The main screen, as the login screen measures it for the auto size.
     let measure = move || {
         handle.update(|s: &mut State, _| {
             let displays = rune::displays();
             if let Some(main) = displays.iter().find(|d| d.primary).or(displays.first()) {
-                s.auto_zoom = Config::default().zoom(main.size.1, main.scale);
+                s.display = (main.size.1, main.scale);
             }
         })
     };
