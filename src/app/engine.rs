@@ -123,12 +123,10 @@ fn upload_frames(device: &wgpu::Device, queue: &wgpu::Queue, frames: &Frames, mi
         wgpu::TextureFormat::Rgba8Unorm,
         wgpu::TextureUsages::TEXTURE_BINDING,
     );
-    device
-        .create_texture_with_data(queue, &desc, wgpu::util::TextureDataOrder::LayerMajor, &data)
-        .create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        })
+    with_data(device, queue, &desc, &data).create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
 }
 
 fn upload_atlas(device: &wgpu::Device, queue: &wgpu::Queue, atlas: &Atlas) -> wgpu::TextureView {
@@ -138,9 +136,41 @@ fn upload_atlas(device: &wgpu::Device, queue: &wgpu::Queue, atlas: &Atlas) -> wg
         wgpu::TextureFormat::R8Unorm,
         wgpu::TextureUsages::TEXTURE_BINDING,
     );
-    device
-        .create_texture_with_data(queue, &desc, wgpu::util::TextureDataOrder::LayerMajor, &atlas.pixels)
-        .create_view(&Default::default())
+    with_data(device, queue, &desc, &atlas.pixels).create_view(&Default::default())
+}
+
+/// A texture filled from `data`, layer by layer and each layer's mips in turn.
+fn with_data(device: &wgpu::Device, queue: &wgpu::Queue, desc: &wgpu::TextureDescriptor, data: &[u8]) -> wgpu::Texture {
+    let usage = desc.usage | wgpu::TextureUsages::COPY_DST;
+    let texture = device.create_texture(&wgpu::TextureDescriptor { usage, ..desc.clone() });
+    let texel = desc.format.block_copy_size(None).unwrap_or(4);
+    let mut at = 0;
+    for z in 0..desc.size.depth_or_array_layers {
+        for mip_level in 0..desc.mip_level_count {
+            let size = desc.size.mip_level_size(mip_level, desc.dimension);
+            let len = (size.width * size.height * texel) as usize;
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &data[at..at + len],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(size.width * texel),
+                    rows_per_image: Some(size.height),
+                },
+                wgpu::Extent3d {
+                    depth_or_array_layers: 1,
+                    ..size
+                },
+            );
+            at += len;
+        }
+    }
+    texture
 }
 
 impl Engine {

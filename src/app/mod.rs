@@ -213,10 +213,10 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
-    let now = chrono::Local::now();
+    let now = jiff::ZonedDateTime::now();
     let (clock, date) = (
-        now.format("%H:%M").to_string(),
-        now.format("%a %d %b").to_string().to_lowercase(),
+        now.strftime("%H:%M").to_string(),
+        now.strftime("%a %d %b").to_string().to_lowercase(),
     );
     if (&clock, &date) != (&s.clock, &s.date) {
         (s.clock, s.date) = (clock, date);
@@ -235,7 +235,7 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_secs_f64(dt));
         return true;
     }
-    let to_minute = 60.0 - (now.timestamp_millis() % 60_000) as f64 / 1000.0;
+    let to_minute = 60.0 - (now.timestamp().as_millisecond() % 60_000) as f64 / 1000.0;
     if let Some(dt) = s.screen.rest(to_minute) {
         tx.wake_after(Duration::from_secs_f64(dt));
     }
@@ -312,10 +312,7 @@ pub fn run(theme: Option<String>, config: Option<std::path::PathBuf>, rune_args:
     };
     start(config, backend, machine, opened, gpu, config_error)
         // As the system greeter it is the whole screen; cage draws no title bar, so neither do we.
-        .window_options(rune::WindowOptions {
-            borderless: greeter,
-            ..Default::default()
-        })
+        .window_options(rune::WindowOptions::default().borderless(greeter))
         .full_screen(greeter)
         .args(rune_args)
         .run();

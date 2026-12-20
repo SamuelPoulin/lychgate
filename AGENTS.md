@@ -23,5 +23,5 @@ Overview and install: `README.md`.
 
 ## Notes
 
-- Rune is pinned to a `dev` rev; bump it with its `[patch.crates-io]` lines (`rune check`). App docs: Rune's `crates/rune/README.md` and `examples/`.
+- Rune is pinned to a `dev` rev; bump both `rune` lines in `Cargo.toml` together (it needs no `[patch.crates-io]`). App docs: Rune's `crates/rune/README.md` and `examples/`.
 - The form stays sober and monospace; themes bring the spectacle.

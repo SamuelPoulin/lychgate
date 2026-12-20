@@ -3,8 +3,6 @@
 
 use std::path::Path;
 
-use ab_glyph::FontVec;
-
 use crate::assets::{self, Frames};
 use crate::config::Params;
 use crate::error::{Error, Result, io};
@@ -41,7 +39,7 @@ pub struct Ascii {
     pub chars: Vec<char>,
     /// How many of `chars` are the charset.
     pub glyphs: u32,
-    pub font: FontVec,
+    pub font: assets::Font,
     pub cell: f32,
     pub color: Option<AsciiColor>,
     pub edges: bool,

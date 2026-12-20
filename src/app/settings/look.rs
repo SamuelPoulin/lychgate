@@ -157,7 +157,7 @@ pub fn button(look: &Look, key: &'static str, label: &str, primary: bool, press:
         .fill(fill)
         .border(1.0, edge)
         .hover(hover)
-        .on_press_tx(press)
+        .on_press(press)
         .child(text(label).font(strong(12.5)).color(color).a11y_hidden())
 }
 

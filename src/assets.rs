@@ -3,9 +3,13 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use image::metadata::Orientation;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::metrics::{GlyphMetrics, Metrics};
+use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::{FontRef, MetadataProvider};
+use zeno::{Command, Mask, PathBuilder};
 
 use crate::error::{Error, Result, io};
 use crate::files;
@@ -161,36 +165,41 @@ pub struct Atlas {
 
 impl Atlas {
     /// Glyphs `height_px` tall, or smaller if the strip would be wider than `max_width`.
-    pub fn render(font: &FontVec, chars: &[char], height_px: u32, max_width: u32) -> Atlas {
-        let advance = font
-            .as_scaled(PxScale::from(1.0))
-            .h_advance(font.glyph_id('M'))
-            .max(1e-3);
-        let fits = ((max_width / chars.len().max(1) as u32) as f32 / advance) as u32;
+    pub fn render(font: &Font, chars: &[char], height_px: u32, max_width: u32) -> Atlas {
+        let font = font.get();
+        let ids: Vec<_> = chars
+            .iter()
+            .map(|&c| font.charmap().map(c).unwrap_or_default())
+            .collect();
+        let m = Metrics::new(&font, Size::unscaled(), LocationRef::default());
+        let glyphs = GlyphMetrics::new(&font, Size::unscaled(), LocationRef::default());
+        // Sized like ab_glyph did: `height_px` spans the ascent to the descent.
+        let per_px = 1.0 / (m.ascent - m.descent).max(1.0);
+        let advance = |id| glyphs.advance_width(id).unwrap_or(0.0) * per_px;
+        let em = advance(font.charmap().map('M').unwrap_or_default()).max(1e-3);
+        let fits = ((max_width / chars.len().max(1) as u32) as f32 / em) as u32;
         let height_px = height_px.min(fits).max(1);
-        let scale = PxScale::from(height_px as f32);
-        let scaled = font.as_scaled(scale);
-        let width = scaled.h_advance(font.glyph_id('M')).round().max(1.0) as u32;
-        let (cw, ch) = (width, height_px);
+        let px = height_px as f32;
+        let (cw, ch) = ((em * px).round().max(1.0) as u32, height_px);
         let stride = cw * chars.len() as u32;
         let mut pixels = vec![0u8; (stride * ch) as usize];
-        let baseline = (ch as f32 + scaled.ascent() + scaled.descent()) / 2.0;
-        for (i, &c) in chars.iter().enumerate() {
-            let id = font.glyph_id(c);
-            let left = (cw as f32 - scaled.h_advance(id)) / 2.0;
-            let glyph = id.with_scale_and_position(scale, ab_glyph::point(i as f32 * cw as f32 + left, baseline));
-            let Some(outline) = font.outline_glyph(glyph) else {
+        let baseline = (px + (m.ascent + m.descent) * per_px * px) / 2.0;
+        let size = Size::new(px * per_px * m.units_per_em as f32);
+        let outlines = font.outline_glyphs();
+        for (i, &id) in ids.iter().enumerate() {
+            let Some(outline) = outlines.get(id) else { continue };
+            let left = (cw as f32 - advance(id) * px) / 2.0;
+            let mut pen = Pen(vec![], left, baseline);
+            if outline
+                .draw(DrawSettings::unhinted(size, LocationRef::default()), &mut pen)
+                .is_err()
+            {
                 continue;
-            };
-            let b = outline.px_bounds();
-            outline.draw(|x, y, cov| {
-                let (x, y) = (b.min.x as i32 + x as i32, b.min.y as i32 + y as i32);
-                let cell_x = x - (i as u32 * cw) as i32;
-                if cell_x >= 0 && cell_x < cw as i32 && y >= 0 && y < ch as i32 {
-                    let p = &mut pixels[(y as u32 * stride + x as u32) as usize];
-                    *p = p.saturating_add((cov * 255.0) as u8);
-                }
-            });
+            }
+            let at = i * cw as usize;
+            Mask::new(&pen.0)
+                .size(cw, ch)
+                .render_into(&mut pixels[at..], Some(stride as usize));
         }
         Atlas {
             cell: [cw, ch],
@@ -200,9 +209,57 @@ impl Atlas {
     }
 }
 
-pub fn load_font(path: &Path) -> Result<FontVec> {
+/// An outline as a path, flipped to y-down and offset to its place in the cell.
+struct Pen(Vec<Command>, f32, f32);
+
+impl Pen {
+    fn at(&self, x: f32, y: f32) -> [f32; 2] {
+        [self.1 + x, self.2 - y]
+    }
+}
+
+impl OutlinePen for Pen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let p = self.at(x, y);
+        self.0.move_to(p);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        let p = self.at(x, y);
+        self.0.line_to(p);
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        let (c, p) = (self.at(cx, cy), self.at(x, y));
+        self.0.quad_to(c, p);
+    }
+    fn curve_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        let (a, b, p) = (self.at(ax, ay), self.at(bx, by), self.at(x, y));
+        self.0.curve_to(a, b, p);
+    }
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+/// A font file's bytes, and which font in it when it holds a collection.
+pub struct Font {
+    bytes: Vec<u8>,
+    index: u32,
+}
+
+impl Font {
+    fn new(bytes: Vec<u8>, index: u32) -> std::result::Result<Font, skrifa::raw::ReadError> {
+        FontRef::from_index(&bytes, index)?;
+        Ok(Font { bytes, index })
+    }
+
+    fn get(&self) -> FontRef<'_> {
+        FontRef::from_index(&self.bytes, self.index).expect("checked when loaded")
+    }
+}
+
+pub fn load_font(path: &Path) -> Result<Font> {
     let bytes = files::read(path).map_err(io(path))?;
-    FontVec::try_from_vec(bytes).map_err(|e| Error::File {
+    Font::new(bytes, 0).map_err(|e| Error::File {
         path: path.into(),
         reason: e.to_string(),
     })
@@ -212,13 +269,13 @@ pub fn load_font(path: &Path) -> Result<FontVec> {
 pub const BUNDLED_MONO: &str = "mono.ttf";
 
 #[cfg(not(unix))]
-pub fn system_mono() -> Result<FontVec> {
+pub fn system_mono() -> Result<Font> {
     load_font(Path::new(BUNDLED_MONO)).map_err(|_| Error::NoMonospace)
 }
 
 /// The system's default monospace font.
 #[cfg(unix)]
-pub fn system_mono() -> Result<FontVec> {
+pub fn system_mono() -> Result<Font> {
     let mut fonts = fontique::Collection::new(fontique::CollectionOptions {
         shared: false,
         system_fonts: true,
@@ -232,5 +289,5 @@ pub fn system_mono() -> Result<FontVec> {
         .and_then(|f| f.default_font().cloned())
         .ok_or(Error::NoMonospace)?;
     let blob = font.load(None).ok_or(Error::NoMonospace)?;
-    FontVec::try_from_vec_and_index(blob.data().to_vec(), font.index()).map_err(|_| Error::NoMonospace)
+    Font::new(blob.data().to_vec(), font.index()).map_err(|_| Error::NoMonospace)
 }
