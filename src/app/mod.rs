@@ -173,7 +173,7 @@ impl State {
         let Some(main) = displays.iter().find(|d| d.primary).or(displays.first()) else {
             return;
         };
-        self.zoom = self.config.zoom(main.size.1, main.scale);
+        self.zoom = self.config.zoom(Config::auto_zoom(main.size.1, main.scale));
         self.monitor = (displays.len() > 1).then(|| {
             let left = displays.iter().map(|d| d.position.0).min().unwrap_or(0);
             let top = displays.iter().map(|d| d.position.1).min().unwrap_or(0);

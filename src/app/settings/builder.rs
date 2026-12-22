@@ -154,53 +154,11 @@ fn file_name(path: &Path, ext: &str) -> String {
     format!("{}.{ext}", words(&stem, 48).unwrap_or_else(|| "picture".into()))
 }
 
-/// Letters with accents and ligatures, as plain ASCII.
-const FOLDS: &[(&str, &str)] = &[
-    ("àáâãäåāăą", "a"),
-    ("çćĉċč", "c"),
-    ("ďđ", "d"),
-    ("èéêëēĕėęě", "e"),
-    ("ĝğġģ", "g"),
-    ("ĥħ", "h"),
-    ("ìíîïĩīĭįı", "i"),
-    ("ĵ", "j"),
-    ("ķ", "k"),
-    ("ĺļľŀł", "l"),
-    ("ñńņňŉ", "n"),
-    ("òóôõöøōŏő", "o"),
-    ("ŕŗř", "r"),
-    ("śŝşšș", "s"),
-    ("ţťŧț", "t"),
-    ("ùúûüũūŭůűų", "u"),
-    ("ŵ", "w"),
-    ("ýÿŷ", "y"),
-    ("źżž", "z"),
-    ("æ", "ae"),
-    ("œ", "oe"),
-    ("ß", "ss"),
-    ("þ", "th"),
-    ("ð", "d"),
-];
-
-/// Lowercase letters and digits in runs joined by `-`, at most `max` long, accents dropped;
-/// none if there are none.
+/// `text` in plain lowercase letters and digits joined by `-`, at most `max` long; none if there
+/// are none.
 fn words(text: &str, max: usize) -> Option<String> {
-    let mut out = String::new();
-    for c in text.chars().flat_map(char::to_lowercase) {
-        let mut ascii = [0; 4];
-        let plain = match c {
-            'a'..='z' | '0'..='9' => &*c.encode_utf8(&mut ascii),
-            _ => FOLDS.iter().find(|(from, _)| from.contains(c)).map_or("", |(_, to)| to),
-        };
-        if !plain.is_empty() {
-            if out.len() + plain.len() > max {
-                break;
-            }
-            out.push_str(plain);
-        } else if !out.is_empty() && !out.ends_with('-') && out.len() < max {
-            out.push('-');
-        }
-    }
+    let mut out = slug::slugify(text);
+    out.truncate(max);
     let out = out.trim_end_matches('-');
     (!out.is_empty()).then(|| out.to_string())
 }
@@ -491,7 +449,7 @@ mod tests {
             let batch = Batch {
                 config,
                 themes,
-                ..Default::default()
+                removed: None,
             };
             let batch = Batch::decode(&batch.encode()).unwrap();
             install::apply(&paths, &batch, &loads).unwrap_or_else(|e| panic!("{style:?}: {e}"));
@@ -620,7 +578,7 @@ mod tests {
         assert_eq!(slug("  "), "mine");
         assert_eq!(slug("Été 2024"), "ete-2024");
         assert_eq!(slug("Cœur de forêt"), "coeur-de-foret");
-        assert_eq!(slug("鴨"), "mine");
+        assert_eq!(slug("鴨"), "ya");
         let file = |path: &str, ext| file_name(Path::new(path), ext);
         assert_eq!(file("/x/My Wallpaper (2).JPEG", "jpg"), "my-wallpaper-2.jpg");
         assert_eq!(file("/x/%%%.gif", "gif"), "picture.gif");
