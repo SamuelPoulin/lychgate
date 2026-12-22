@@ -4,22 +4,21 @@
 //! screen's user load it before putting it in place (`crate::install`).
 
 mod builder;
+mod helper;
 mod look;
+mod stills;
 mod view;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Duration;
 
 use rune::{App, AppHandle, AppSpec, FileDialogOptions, Live, Pixels, TextEdit, Titlebar, Tx, WindowOptions};
 
 use super::backdrop::{Backdrop, Stage};
 use super::view::Palette;
-use crate::assets::upright;
 use crate::config::{Config, Params};
 use crate::greetd::Outcome;
 use crate::install::{Batch, Choices, ThemeFiles};
@@ -28,6 +27,7 @@ use crate::login::{Effect, Event, Phase, Screen, Signals, THEME_FPS};
 use crate::system;
 use crate::theme::{self, Theme, Ui};
 use builder::{Builder, Picture, Style};
+pub use helper::rollback;
 
 /// The window's id, as its desktop entry is named.
 pub const APP_ID: &str = "io.github.samuelpoulin.Lychgate";
@@ -148,8 +148,8 @@ pub struct State {
     pub host: String,
     pub user: String,
     pub session: String,
-    /// The main screen's height and scale, which the auto size comes from.
-    pub display: (u32, f64),
+    /// What the auto size comes to on the main screen.
+    pub auto_zoom: f32,
     /// Why the login screen won't show what's configured, and the fix, if it won't.
     pub problem: Option<String>,
     /// What the last Apply, or something that couldn't be done, came to.
@@ -299,16 +299,11 @@ impl State {
         if e.staged == Some(Staged::New) {
             return self.forget(&id);
         }
-        let mut next = self.applied.clone();
-        let config = (next.theme == id).then(|| {
-            next.theme = self.instead_of(&id).unwrap_or_default().to_string();
-            next.params.remove(&id);
-            draft_toml(&next)
-        });
+        let next = without(&self.applied, &id, self.instead_of(&id).unwrap_or_default());
         let batch = Batch {
-            config,
-            themes: Vec::new(),
-            removed: vec![id.clone()],
+            config: (next != self.applied).then(|| draft_toml(&next)),
+            removed: Some(id.clone()),
+            ..Batch::default()
         };
         self.send(batch, move |s, said| {
             s.applied = Config::load(None).unwrap_or(next);
@@ -348,7 +343,7 @@ impl State {
     fn unstage(&mut self) {
         for e in self.themes.iter_mut().filter(|e| e.staged.is_some()) {
             *e = e.reread(yours().join(&e.id), None);
-            fill_stills([&*e]);
+            stills::fill([&*e]);
         }
         let _ = fs::remove_dir_all(cache_dir().join("staged"));
     }
@@ -379,7 +374,7 @@ impl State {
         self.applying = true;
         self.notice = None;
         std::thread::spawn(move || {
-            let done = as_root("apply", Some(&batch.encode()));
+            let done = helper::as_root("apply", Some(&batch.encode()));
             handle.update(move |s: &mut State, _| {
                 s.applying = false;
                 if let Some(said) = s.noted(done) {
@@ -401,7 +396,7 @@ impl State {
         Ok(Batch {
             config,
             themes,
-            removed: Vec::new(),
+            removed: None,
         })
     }
 
@@ -560,7 +555,7 @@ impl State {
             entry.thumb.set(w, h, rgba);
         }
         entry.picture_thumb = thumb;
-        fill_stills([&entry]);
+        stills::fill([&entry]);
         self.themes.push(entry);
         sort(&mut self.themes);
         self.new_name = TextEdit::new("");
@@ -581,7 +576,7 @@ impl State {
         let e = &mut self.themes[self.selected];
         *e = e.reread(dir, e.staged.or(Some(Staged::Changed)));
         e.picture_thumb = picture.thumb;
-        fill_stills([&*e]);
+        stills::fill([&*e]);
         self.reload();
     }
 
@@ -623,6 +618,16 @@ fn changes(applied: &Config, draft: &Config) -> usize {
     usize::from(draft.theme != applied.theme) + usize::from(draft.scale != applied.scale) + params.sum::<usize>()
 }
 
+/// `config` once theme `id` is deleted: without its settings, and showing `instead` if it was in use.
+fn without(config: &Config, id: &str, instead: &str) -> Config {
+    let mut next = config.clone();
+    next.params.remove(id);
+    if next.theme == id {
+        next.theme = instead.into();
+    }
+    next
+}
+
 /// The draft as the helper takes it: `theme`, `scale` and the params. The helper keeps the rest
 /// of config.toml as it is.
 fn draft_toml(c: &Config) -> String {
@@ -650,7 +655,6 @@ fn catalog() -> Vec<Entry> {
         let origin = if mine { Origin::Yours } else { Origin::Bundled };
         for dir in fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()) {
             let id = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            // Not the helper's copies on the way in or out: `.ducks.new`, `.ducks.prev`.
             if !id.starts_with('.') && dir.join(theme::FILE).is_file() && out.iter().all(|e| e.id != id) {
                 out.push(Entry::load(id, dir, origin));
             }
@@ -700,84 +704,6 @@ fn pick(tx: &mut Tx, title: &str, then: fn(&mut State, PathBuf)) {
     });
 }
 
-impl Entry {
-    /// Draws its stills: its login screen's from the cache, else by a headless copy of this
-    /// program, and its picture's.
-    fn draw_stills(&self) {
-        if let Some(file) = &self.picture
-            && self.picture_thumb.size() == (0, 0)
-            && let Some((w, h, rgba)) = decode(&self.dir.join(file), 288, 180)
-        {
-            self.picture_thumb.set(w, h, rgba);
-        }
-        let cache = cache_dir().join("thumbs");
-        let path = cache.join(format!("{}-{}.png", self.id, stamp(&self.dir)));
-        if !path.is_file() && fs::create_dir_all(&cache).is_ok() && snap(&self.dir, &path) {
-            prune(&cache, &self.id, &path);
-        }
-        if let Some((w, h, rgba)) = decode(&path, 640, 400) {
-            self.thumb.set(w, h, rgba);
-        }
-    }
-}
-
-/// Fills themes' stills in the background, at once in a headless run (for screenshots).
-fn fill_stills<'a>(themes: impl IntoIterator<Item = &'a Entry>) {
-    let themes: Vec<Entry> = themes.into_iter().cloned().collect();
-    let fill = move || themes.iter().for_each(Entry::draw_stills);
-    if rune::is_headless() {
-        fill();
-    } else {
-        std::thread::spawn(fill);
-    }
-}
-
-/// A stamp of a folder's files, their names, sizes and times: a still drawn from the folder is
-/// stale once it changes.
-fn stamp(dir: &Path) -> String {
-    let mut files: Vec<_> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            Some((e.file_name(), meta.len(), meta.modified().ok()?))
-        })
-        .collect();
-    files.sort();
-    // The same from one run to the next, if not from one build of lychgate to the next.
-    let mut hash = DefaultHasher::new();
-    files.hash(&mut hash);
-    format!("{:016x}", hash.finish())
-}
-
-/// Draws the theme in `dir` to `path` as the login screen shows it, with a headless copy of this
-/// program.
-fn snap(dir: &Path, path: &Path) -> bool {
-    let Ok(me) = std::env::current_exe() else { return false };
-    let mut snap = Command::new(me);
-    snap.arg("--theme").arg(dir).arg("--snap").arg(path);
-    snap.args(["--at", "2.5", "--size", "1280x800", "--scale", "1"]);
-    // Quietly: it reports its frame times on stderr.
-    snap.output().is_ok_and(|o| o.status.success())
-}
-
-fn prune(cache: &Path, id: &str, keep: &Path) {
-    for entry in fs::read_dir(cache).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.rsplit_once('-').is_some_and(|(of, _)| of == id) && entry.path() != keep {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
-}
-
-/// The picture at `path`, upright as the login screen draws it, fit in `w` by `h`.
-fn decode(path: &Path, w: u32, h: u32) -> Option<(u32, u32, Vec<u8>)> {
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    let image = upright(reader.into_decoder().ok()?).ok()?.thumbnail(w, h).to_rgba8();
-    Some((image.width(), image.height(), image.into_raw()))
-}
-
 /// Why the login screen won't show what's configured, and the fix: greetd doesn't run Lychgate, or
 /// the configured theme can't load.
 fn problem(s: &State) -> Option<String> {
@@ -792,56 +718,6 @@ fn problem(s: &State) -> Option<String> {
         (_, _, Some(e)) => Some(format!("{theme} can't load, so the login screen is plain: {e}")),
         _ => None,
     }
-}
-
-/// lychgate-helper: installed in lychgate's lib folder, or beside lychgate as cargo builds it.
-fn helper() -> Option<PathBuf> {
-    let me = std::env::current_exe().ok()?;
-    let bin = me.parent()?;
-    let found = [bin.join("../lib/lychgate/lychgate-helper"), bin.join("lychgate-helper")]
-        .into_iter()
-        .find(|p| p.is_file())?;
-    // As polkit's policy names it: /usr/local/lib/…, not /usr/local/bin/../lib/….
-    Some(found.canonicalize().unwrap_or(found))
-}
-
-/// Runs the helper as root through pkexec, which asks for an administrator's password: `verb`,
-/// with `input` on its stdin, else the terminal's. What it said, or why it didn't.
-fn as_root(verb: &str, input: Option<&[u8]>) -> Result<String, String> {
-    let helper = helper().ok_or("lychgate-helper isn't installed beside lychgate: run scripts/install.sh")?;
-    let mut child = Command::new("pkexec")
-        .arg(&helper)
-        .arg(verb)
-        .stdin(input.map_or_else(Stdio::inherit, |_| Stdio::piped()))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("couldn't run pkexec: {e}"))?;
-    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
-        // A dismissed password dialog closes the pipe unread; the exit code says so below.
-        let _ = stdin.write_all(input);
-    }
-    let out = child.wait_with_output().map_err(|e| format!("pkexec: {e}"))?;
-    let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    match out.status.code() {
-        Some(0) => Ok(said),
-        Some(126) => Err("not applied: the password dialog was closed".into()),
-        // pkexec's own failures, no polkit agent or no permission: "Error executing…: Not authorized".
-        Some(127) => {
-            let first = e.lines().next().unwrap_or("not authorized");
-            Err(format!("not applied: {}", first.rsplit(": ").next().unwrap_or(first)))
-        }
-        _ if e.is_empty() => Err(format!("the helper failed ({})", out.status)),
-        _ => Err(e),
-    }
-}
-
-/// `lychgate rollback`: undoes the settings window's last change, or redoes it if it was undone.
-pub fn rollback() -> anyhow::Result<()> {
-    let said = as_root("rollback", None).map_err(anyhow::Error::msg)?;
-    println!("{said}");
-    Ok(())
 }
 
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
@@ -926,7 +802,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
     if themes.is_empty() {
         anyhow::bail!("no themes in {}", theme::ROOTS.join(", "));
     }
-    fill_stills(&themes);
+    stills::fill(&themes);
     let selected = themes.iter().position(|e| e.id == applied.theme).unwrap_or(0);
     // Stand-ins in screenshots, else this machine's.
     let (host, user, session) = if rune::is_headless() {
@@ -953,7 +829,7 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
         host,
         user,
         session,
-        display: (1080, 1.0),
+        auto_zoom: 1.0,
         problem: None,
         notice: None,
         glass: rune_args.iter().any(|a| a == "--glass"),
@@ -988,12 +864,12 @@ pub fn run(rune_args: Vec<String>) -> anyhow::Result<()> {
     let app = App::new(spec);
     state.handle = Some(app.handle());
     let handle = app.handle();
-    // The main screen, as the login screen measures it for the auto size.
+    // The auto size, from the main screen as the login screen measures it.
     let measure = move || {
         handle.update(|s: &mut State, _| {
             let displays = rune::displays();
             if let Some(main) = displays.iter().find(|d| d.primary).or(displays.first()) {
-                s.display = (main.size.1, main.scale);
+                s.auto_zoom = Config::auto_zoom(main.size.1, main.scale);
             }
         })
     };
@@ -1029,6 +905,18 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_theme_takes_its_settings_along() {
+        let mut config = Config {
+            theme: "plain".into(),
+            ..Config::default()
+        };
+        config.params.insert("ducks".into(), [("BLACK".into(), 0.12)].into());
+        let next = without(&config, "ducks", "candlewake");
+        assert_eq!((next.theme.as_str(), next.params.len()), ("plain", 0));
+        assert_eq!(without(&config, "plain", "candlewake").theme, "candlewake");
+    }
+
+    #[test]
     fn the_draft_reads_as_the_helper_takes_it() {
         let mut draft = Config {
             theme: "my-ducks".into(),
@@ -1042,16 +930,5 @@ mod tests {
         assert_eq!(choices.scale, Some(1.5));
         assert_eq!(choices.params["my-ducks"]["WIDE"], 60.0);
         assert!(draft_toml(&draft).contains("WIDE = 60.0"));
-    }
-
-    #[test]
-    fn a_still_is_stale_once_its_folder_changes() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        fs::write(dir.join("theme.toml"), "a").unwrap();
-        let first = stamp(dir);
-        assert_eq!(stamp(dir), first);
-        fs::write(dir.join("picture.png"), "b").unwrap();
-        assert_ne!(stamp(dir), first);
     }
 }

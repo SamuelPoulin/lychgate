@@ -45,6 +45,10 @@ freedesktop-desktop-entry = "0.8"
 fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
 # Edits config.toml and theme.toml in place, keeping their comments: the helper and the builder.
 toml_edit = "0.25"
+# How the settings window hands its change to the helper, and the helper swaps it in.
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+rustix = { version = "1", features = ["fs"] }
+slug = "0.1"
 
 [profile.rune-hot]
 inherits = "dev"

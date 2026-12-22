@@ -6,8 +6,9 @@
 //! Names must match strict patterns, sizes are capped, files only ever go into /etc/lychgate, and
 //! F1 and F2's commands can't be set at all. Before anything takes effect, the login screen's own
 //! user runs `lychgate check` on the result, so a theme it couldn't read or load never goes live;
-//! the pictures and shaders are only ever decoded as that user, never as root. What a change
-//! replaces is kept as `.prev`, and `lychgate rollback` swaps it back.
+//! the pictures and shaders are only ever decoded as that user, never as root. A change is staged in
+//! `.next` and traded with what's live; what it replaced is then in `.previous`, and `lychgate
+//! rollback` trades it back.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -16,6 +17,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, Params};
@@ -23,14 +25,13 @@ use crate::theme::{self, Theme};
 
 type Res<T> = std::result::Result<T, String>;
 
-const MAGIC: &str = "lychgate-batch 1";
+/// What a batch starts with: a window still open from before an update may send an older kind.
+const MAGIC: &[u8] = b"lychgate-batch 2\n";
 /// The most a batch may hold: a few themes with a large GIF each.
 pub const MAX_BATCH: usize = 96 << 20;
 const MAX_CONFIG: usize = 64 << 10;
 const MAX_THEMES: usize = 8;
-const MAX_REMOVED: usize = 64;
 const MAX_FILES: usize = 32;
-const MAX_LINE: usize = 256;
 /// The kinds of file a theme may hold, by extension.
 const KINDS: &[&str] = &["toml", "wgsl", "png", "jpg", "jpeg", "gif", "ttf", "otf"];
 
@@ -67,18 +68,18 @@ fn valid_param(name: &str) -> bool {
     spelled(name, 64, |c| word(c) && !c.is_ascii_digit(), word)
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Batch {
     /// config.toml's new choices, as [`Choices`] reads them.
     pub config: Option<String>,
     /// Themes to put in /etc/lychgate/themes, each replacing any of the same name.
     pub themes: Vec<ThemeFiles>,
-    /// Themes to take out of /etc/lychgate/themes, by name.
-    pub removed: Vec<String>,
+    /// A theme to take out of /etc/lychgate/themes, by name.
+    pub removed: Option<String>,
 }
 
 /// A theme as a batch carries it: its folder's name and its files.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
 pub struct ThemeFiles {
     pub id: String,
     pub files: Vec<(String, Vec<u8>)>,
@@ -101,137 +102,49 @@ impl ThemeFiles {
 }
 
 impl Batch {
-    /// The batch as the helper reads it on stdin: a line per part, then its bytes.
+    /// The batch as the helper reads it on stdin.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = format!("{MAGIC}\n").into_bytes();
-        if let Some(text) = &self.config {
-            out.extend(format!("config {}\n", text.len()).bytes());
-            out.extend(text.as_bytes());
-        }
-        for t in &self.themes {
-            out.extend(format!("theme {}\n", t.id).bytes());
-            for (name, bytes) in &t.files {
-                out.extend(format!("file {name} {}\n", bytes.len()).bytes());
-                out.extend(bytes);
-            }
-        }
-        for id in &self.removed {
-            out.extend(format!("remove {id}\n").bytes());
-        }
-        out.extend(b"end\n");
-        out
+        postcard::to_extend(self, MAGIC.to_vec()).expect("a batch is plain data")
     }
 
-    /// Reads a batch, refusing anything but well-formed parts with plain names and sizes in
-    /// bounds.
+    /// Reads a batch, refusing names that aren't plain and sizes out of bounds.
     pub fn decode(bytes: &[u8]) -> Res<Batch> {
         if bytes.len() > MAX_BATCH {
             return Err(format!("the change is over {} MB", MAX_BATCH >> 20));
         }
-        let mut r = Reader { bytes, at: 0 };
-        if r.line()? != MAGIC {
-            return Err("that isn't a batch from the settings window".into());
-        }
-        let mut batch = Batch::default();
-        loop {
-            let line = r.line()?;
-            let words: Vec<&str> = line.split(' ').collect();
-            match words.as_slice() {
-                ["config", len] => {
-                    if batch.config.is_some() {
-                        return Err("the batch has two configs".into());
-                    }
-                    let bytes = r.take(size(len, MAX_CONFIG)?)?;
-                    let text = String::from_utf8(bytes.to_vec()).map_err(|_| "the config isn't UTF-8")?;
-                    batch.config = Some(text);
-                }
-                ["theme", id] => {
-                    if !valid_id(id) {
-                        return Err(format!("{id:?} isn't a theme name"));
-                    }
-                    if batch.themes.len() == MAX_THEMES || batch.themes.iter().any(|t| t.id == *id) {
-                        return Err(format!("too many themes, or {id} twice"));
-                    }
-                    batch.themes.push(ThemeFiles {
-                        id: id.to_string(),
-                        files: Vec::new(),
-                    });
-                }
-                ["file", name, len] => {
-                    let Some(theme) = batch.themes.last_mut() else {
-                        return Err("a file before any theme".into());
-                    };
-                    if !valid_file(name) {
-                        return Err(format!("{name:?} isn't a file a theme can hold"));
-                    }
-                    if theme.files.len() == MAX_FILES || theme.files.iter().any(|(n, _)| n == name) {
-                        return Err(format!("{}: too many files, or {name} twice", theme.id));
-                    }
-                    let bytes = r.take(size(len, MAX_BATCH)?)?;
-                    theme.files.push((name.to_string(), bytes.to_vec()));
-                }
-                ["remove", id] => {
-                    if !valid_id(id) {
-                        return Err(format!("{id:?} isn't a theme name"));
-                    }
-                    if batch.removed.len() == MAX_REMOVED || batch.removed.iter().any(|r| r == id) {
-                        return Err(format!("too many themes to remove, or {id} twice"));
-                    }
-                    batch.removed.push(id.to_string());
-                }
-                ["end"] => break,
-                _ => return Err(format!("unexpected {line:?} in the batch")),
-            }
-        }
-        if r.at != bytes.len() {
+        let body = bytes
+            .strip_prefix(MAGIC)
+            .ok_or("that isn't a batch from this version's settings window")?;
+        let (batch, rest): (Batch, _) =
+            postcard::take_from_bytes(body).map_err(|e| format!("the batch doesn't read: {e}"))?;
+        if !rest.is_empty() {
             return Err("the batch goes on after its end".into());
         }
-        let whole = |t: &&ThemeFiles| t.files.iter().any(|(n, _)| n == theme::FILE);
-        if let Some(t) = batch.themes.iter().find(|t| !whole(t)) {
-            return Err(format!("{} has no {}", t.id, theme::FILE));
+        if batch.config.as_ref().is_some_and(|c| c.len() > MAX_CONFIG) {
+            return Err(format!("the config is over {} KB", MAX_CONFIG >> 10));
         }
-        if let Some(t) = batch.themes.iter().find(|t| batch.removed.contains(&t.id)) {
-            return Err(format!("{} is both added and removed", t.id));
+        if batch.themes.len() > MAX_THEMES {
+            return Err(format!("more than {MAX_THEMES} themes"));
+        }
+        if let Some(id) = batch
+            .themes
+            .iter()
+            .map(|t| &t.id)
+            .chain(&batch.removed)
+            .find(|id| !valid_id(id))
+        {
+            return Err(format!("{id:?} isn't a theme name"));
+        }
+        for t in &batch.themes {
+            if t.files.len() > MAX_FILES {
+                return Err(format!("{}: more than {MAX_FILES} files", t.id));
+            }
+            if let Some((name, _)) = t.files.iter().find(|(name, _)| !valid_file(name)) {
+                return Err(format!("{name:?} isn't a file a theme can hold"));
+            }
         }
         Ok(batch)
     }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Reader<'a> {
-    /// The next line, which must be short printable ASCII.
-    fn line(&mut self) -> Res<&'a str> {
-        let rest = &self.bytes[self.at..];
-        let end = rest
-            .iter()
-            .take(MAX_LINE)
-            .position(|&b| b == b'\n')
-            .ok_or("the batch is cut short")?;
-        let line = &rest[..end];
-        if !line.iter().all(|b| b.is_ascii_graphic() || *b == b' ') {
-            return Err("the batch has a garbled line".into());
-        }
-        self.at += end + 1;
-        Ok(std::str::from_utf8(line).expect("ASCII is UTF-8"))
-    }
-
-    fn take(&mut self, n: usize) -> Res<&'a [u8]> {
-        let bytes = self.bytes.get(self.at..self.at + n).ok_or("the batch is cut short")?;
-        self.at += n;
-        Ok(bytes)
-    }
-}
-
-fn size(text: &str, max: usize) -> Res<usize> {
-    let n: usize = text.parse().map_err(|_| format!("{text:?} isn't a size"))?;
-    if n > max {
-        return Err(format!("a part of {n} bytes is over the {max} allowed"));
-    }
-    Ok(n)
 }
 
 /// The choices the window may make in config.toml. F1 and F2's commands aren't among them: they
@@ -340,6 +253,11 @@ impl Paths {
         self.etc.join("themes")
     }
 
+    /// What the last change replaced, laid out as `etc` is.
+    fn previous(&self) -> PathBuf {
+        self.etc.join(".previous")
+    }
+
     /// An installed theme's folder: yours, else a bundled one. Never a folder relative to where
     /// the helper runs, as `theme::find` would allow.
     fn installed(&self, id: &str) -> Option<PathBuf> {
@@ -421,32 +339,15 @@ impl AsGreeter {
     }
 }
 
-/// Makes a batch's change: the themes, then config.toml, each only once the login screen's user
-/// has loaded the result, and the themes removed set aside to roll back to. On any failure
-/// nothing has changed, short of a crash while it goes in.
+/// Makes a batch's change, once the login screen's user has loaded the result, keeping what it
+/// replaces to roll back to. On any failure nothing has changed, short of a crash while it goes in.
 pub fn apply(paths: &Paths, batch: &Batch, check: Check) -> Res<String> {
-    let choices = batch.config.as_deref().map(Choices::parse).transpose()?;
-    if choices.is_none() && batch.themes.is_empty() && batch.removed.is_empty() {
-        return Err("there's nothing to change".into());
-    }
-    let themes = paths.themes();
-    let made = fs::DirBuilder::new().recursive(true).mode(0o755).create(&themes);
-    made.map_err(|e| format!("can't make {}: {e}", themes.display()))?;
-    let next = paths.etc.join(".config.toml.new");
-    let mut staged = Vec::new();
-    let changed = stage(paths, batch, choices.as_ref(), check, &next, &mut staged).inspect_err(|_| {
-        for (_, dir) in &staged {
-            let _ = fs::remove_dir_all(dir);
-        }
-        let _ = fs::remove_file(&next);
+    let next = paths.etc.join(".next");
+    let changed = stage(paths, batch, check, &next).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&next);
     })?;
-    if !changed {
-        // Written out only for the check: config.toml stays as it is.
-        let _ = fs::remove_file(&next);
-    }
-    commit(paths, &staged, &batch.removed, changed.then_some(next.as_path()))
-        .map_err(|e| format!("couldn't put the change in place: {e}"))?;
-    let mut done: Vec<String> = staged.iter().map(|(id, _)| format!("changed theme {id}")).collect();
+    commit(paths, &next).map_err(|e| format!("couldn't put the change in place: {e}"))?;
+    let mut done: Vec<String> = batch.themes.iter().map(|t| format!("changed theme {}", t.id)).collect();
     if changed {
         done.push("changed config.toml".into());
     }
@@ -454,23 +355,23 @@ pub fn apply(paths: &Paths, batch: &Batch, check: Check) -> Res<String> {
     Ok(done.join(", "))
 }
 
-/// Writes the themes and config beside the live ones and checks them; returns whether
-/// config.toml changes.
-fn stage(
-    paths: &Paths,
-    batch: &Batch,
-    choices: Option<&Choices>,
-    check: Check,
-    next: &Path,
-    staged: &mut Vec<(String, PathBuf)>,
-) -> Res<bool> {
+/// Lays the change out in `next` as `etc` is, an empty folder standing for a theme to remove, and
+/// checks it; returns whether config.toml changes.
+fn stage(paths: &Paths, batch: &Batch, check: Check, next: &Path) -> Res<bool> {
+    let choices = batch.config.as_deref().map(Choices::parse).transpose()?;
+    if choices.is_none() && batch.themes.is_empty() && batch.removed.is_none() {
+        return Err("there's nothing to change".into());
+    }
+    let (live, themes) = (paths.themes(), next.join("themes"));
+    let made = fs::DirBuilder::new().recursive(true).mode(0o755).create(&live);
+    made.map_err(at(&live))?;
+    if next.exists() {
+        fs::remove_dir_all(next).map_err(at(next))?; // Left by a crash.
+    }
+    make_dir(next).and_then(|()| make_dir(&themes)).map_err(at(next))?;
     for t in &batch.themes {
-        let dir = paths.themes().join(format!(".{}.new", t.id));
-        if dir.exists() {
-            fs::remove_dir_all(&dir).map_err(at(&dir))?;
-        }
+        let dir = themes.join(&t.id);
         make_dir(&dir).map_err(at(&dir))?;
-        staged.push((t.id.clone(), dir.clone()));
         for (name, bytes) in &t.files {
             write_file(&dir.join(name), bytes).map_err(at(&dir.join(name)))?;
         }
@@ -486,176 +387,96 @@ fn stage(
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(at(&config)(e)),
     };
-    let text = choices.map_or_else(|| Ok(current.clone()), |c| c.merge(&current))?;
-    let parsed = Config::parse(&text).map_err(|e| e.to_string())?;
-    for id in &batch.removed {
-        if !paths.themes().join(id).join(theme::FILE).is_file() {
+    let text = choices
+        .as_ref()
+        .map_or_else(|| Ok(current.clone()), |c| c.merge(&current))?;
+    let theme = Config::parse(&text).map_err(|e| e.to_string())?.theme;
+    if let Some(id) = &batch.removed {
+        if !live.join(id).join(theme::FILE).is_file() {
             return Err(format!("there's no theme {id} of yours to remove"));
         }
-        if *id == parsed.theme {
+        if *id == theme {
             return Err(format!("{id} is the login screen's theme, so it can't be removed"));
         }
+        make_dir(&themes.join(id)).map_err(at(&themes.join(id)))?;
     }
-    if next.exists() {
-        fs::remove_file(next).map_err(at(next))?;
+    let config = next.join("config.toml");
+    write_file(&config, text.as_bytes()).map_err(at(&config))?;
+    for t in &batch.themes {
+        check(&config, &t.id, &themes.join(&t.id))?;
     }
-    write_file(next, text.as_bytes()).map_err(at(next))?;
-    for (id, dir) in staged.iter() {
-        check(next, id, dir)?;
-    }
-    let theme = &parsed.theme;
-    if choices.is_some() && !staged.iter().any(|(id, _)| id == theme) {
+    if choices.is_some() && !batch.themes.iter().any(|t| t.id == theme) {
         let dir = paths
-            .installed(theme)
+            .installed(&theme)
             .ok_or_else(|| format!("there's no theme {theme} installed"))?;
-        check(next, theme, &dir)?;
+        check(&config, &theme, &dir)?;
     }
-    Ok(text != current)
+    let changed = text != current;
+    if !changed {
+        // Written out only for the check: config.toml stays as it is.
+        fs::remove_file(&config).map_err(at(&config))?;
+    }
+    Ok(changed)
 }
 
 fn at(path: &Path) -> impl Fn(io::Error) -> String + '_ {
     move |e| format!("{}: {e}", path.display())
 }
 
-/// Swaps the staged themes and config in, and the removed themes out. Only the last change is
-/// kept to roll back to: its backups are set aside first and dropped once this one is in place.
-/// On an error the steps taken are undone, so short of a crash between them nothing changes.
-fn commit(paths: &Paths, staged: &[(String, PathBuf)], removed: &[String], config: Option<&Path>) -> io::Result<()> {
-    let (mut old, mut new) = (Vec::new(), Vec::new());
-    let done = set_aside(paths, &mut old).and_then(|()| put(paths, staged, removed, config, &mut new));
-    if done.is_ok() {
-        old.iter().for_each(|(_, to)| drop(remove(to)));
-    } else {
-        old.iter()
-            .chain(&new)
-            .rev()
-            .for_each(|(from, to)| drop(fs::rename(to, from)));
-    }
-    sync_dir(&paths.themes());
+/// Puts `next` in place, and what it replaced in `.previous`. Only the last change is kept.
+fn commit(paths: &Paths, next: &Path) -> io::Result<()> {
+    trade_all(paths, next)?;
+    trade(&paths.previous(), next).inspect_err(|_| {
+        let _ = trade_all(paths, next);
+    })?;
+    let _ = fs::remove_dir_all(next); // The change before, now.
     sync_dir(&paths.etc);
-    done
-}
-
-/// Moves the last change's backups to `.old`, out of the way of this one's.
-fn set_aside(paths: &Paths, moved: &mut Vec<(PathBuf, PathBuf)>) -> io::Result<()> {
-    let themes = paths.themes();
-    let mut old = vec![(paths.etc.join("config.toml.prev"), paths.etc.join(".config.toml.old"))];
-    for (dir, id) in backups(&themes)? {
-        old.push((dir, themes.join(format!(".{id}.old"))));
-    }
-    for (from, to) in old.into_iter().filter(|(from, _)| from.exists()) {
-        let _ = remove(&to); // Left by a crash.
-        mv(moved, from, to)?;
-    }
     Ok(())
 }
 
-fn put(
-    paths: &Paths,
-    staged: &[(String, PathBuf)],
-    removed: &[String],
-    config: Option<&Path>,
-    moved: &mut Vec<(PathBuf, PathBuf)>,
-) -> io::Result<()> {
-    let themes = paths.themes();
-    for (id, dir) in staged {
-        let live = themes.join(id);
-        if live.exists() {
-            mv(moved, live.clone(), themes.join(format!(".{id}.prev")))?;
-        }
-        mv(moved, dir.clone(), live)?;
-    }
-    for id in removed {
-        mv(moved, themes.join(id), themes.join(format!(".{id}.prev")))?;
-    }
-    let Some(next) = config else { return Ok(()) };
-    // Copied rather than moved, so config.toml is never missing.
-    let (live, prev) = (paths.config(), paths.etc.join("config.toml.prev"));
-    let copied = if live.exists() {
-        fs::copy(&live, &prev).map(drop)
-    } else {
-        Ok(())
-    };
-    let done = copied.and_then(|()| fs::rename(next, &live));
-    if done.is_err() {
-        let _ = fs::remove_file(&prev);
-    }
-    done
-}
-
-fn mv(moved: &mut Vec<(PathBuf, PathBuf)>, from: PathBuf, to: PathBuf) -> io::Result<()> {
-    fs::rename(&from, &to)?;
-    moved.push((from, to));
-    Ok(())
-}
-
-fn remove(path: &Path) -> io::Result<()> {
-    if path.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
-}
-
-/// The themes the last change replaced: `.<id>.prev` folders, with their ids.
-fn backups(themes: &Path) -> io::Result<Vec<(PathBuf, String)>> {
-    let mut out = Vec::new();
-    for entry in fs::read_dir(themes)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let id = name.strip_prefix('.').and_then(|n| n.strip_suffix(".prev"));
-        if let Some(id) = id.filter(|id| valid_id(id))
-            && entry.file_type()?.is_dir()
-        {
-            out.push((entry.path(), id.to_string()));
-        }
-    }
-    Ok(out)
-}
-
-/// Swaps back what the last change replaced. Doing it again puts the change back.
+/// Puts back what the last change replaced. Doing it again puts the change back.
 pub fn rollback(paths: &Paths) -> Res<String> {
-    let fail = |e: io::Error| format!("couldn't roll back: {e}");
-    let mut undone = Vec::new();
-    let prev = paths.etc.join("config.toml.prev");
-    if prev.is_file() {
-        swap(&paths.config(), &prev).map_err(fail)?;
-        undone.push("config.toml".to_string());
-    }
-    let themes = paths.themes();
-    if themes.is_dir() {
-        for (dir, id) in backups(&themes).map_err(fail)? {
-            swap(&themes.join(&id), &dir).map_err(fail)?;
-            undone.push(format!("theme {id}"));
-        }
-    }
-    sync_dir(&themes);
-    sync_dir(&paths.etc);
-    if undone.is_empty() {
+    let previous = paths.previous();
+    if !previous.is_dir() {
         return Err("there's no change to roll back".into());
     }
+    let undone = trade_all(paths, &previous).map_err(|e| format!("couldn't roll back: {e}"))?;
     let undone = undone.join(", ");
     Ok(format!("rolled back {undone}; rolling back again redoes it"))
 }
 
-fn swap(live: &Path, prev: &Path) -> io::Result<()> {
-    // An empty folder stands for a theme that wasn't there: renaming over it takes the theme out.
-    if fs::read_dir(prev).is_ok_and(|mut d| d.next().is_none()) {
-        return if live.exists() { fs::rename(live, prev) } else { Ok(()) };
+/// Trades the themes and config.toml in `with` for the live ones, all or, on an error, none.
+/// Returns what they are.
+fn trade_all(paths: &Paths, with: &Path) -> io::Result<Vec<String>> {
+    let mut items = Vec::new();
+    for entry in fs::read_dir(with.join("themes"))? {
+        let id = entry?.file_name();
+        items.push((format!("theme {}", id.display()), Path::new("themes").join(id)));
     }
-    let name = live.file_name().unwrap_or_default().to_string_lossy();
-    let aside = live.with_file_name(format!(".{name}.swap"));
-    let had = live.exists();
-    if had {
-        fs::rename(live, &aside)?;
+    items.sort();
+    if with.join("config.toml").exists() {
+        items.push(("config.toml".into(), "config.toml".into()));
     }
-    fs::rename(prev, live)?;
-    if had {
-        fs::rename(&aside, prev)?;
-    } else if live.is_dir() {
-        make_dir(prev)?;
+    for (i, (_, item)) in items.iter().enumerate() {
+        trade(&paths.etc.join(item), &with.join(item)).inspect_err(|_| {
+            for (_, item) in items[..i].iter().rev() {
+                let _ = trade(&paths.etc.join(item), &with.join(item));
+            }
+        })?;
     }
-    Ok(())
+    sync_dir(&paths.themes());
+    sync_dir(&paths.etc);
+    Ok(items.into_iter().map(|(what, _)| what).collect())
+}
+
+/// Trades `live` and `other` in one step. An empty folder in `other` stands for nothing in `live`.
+fn trade(live: &Path, other: &Path) -> io::Result<()> {
+    if !live.exists() {
+        make_dir(live)?;
+    }
+    let done = renameat_with(CWD, live, CWD, other, RenameFlags::EXCHANGE);
+    let _ = fs::remove_dir(live); // Only goes if it's empty.
+    Ok(done?)
 }
 
 /// A file root writes for the greeter to read: new, never through a link, and world-readable.
@@ -737,16 +558,28 @@ mod tests {
         let bytes = batch.encode();
         assert_eq!(Batch::decode(&bytes).unwrap(), batch);
 
-        let bad = |text: &[u8]| Batch::decode(text).unwrap_err();
-        bad(b"lychgate-batch 2\nend\n");
-        bad(b"lychgate-batch 1\nfile a.png 1\nxend\n");
-        bad(b"lychgate-batch 1\ntheme ../x\nend\n");
-        bad(b"lychgate-batch 1\ntheme x\nfile ../a.png 1\nxend\n");
-        bad(b"lychgate-batch 1\ntheme x\nfile a.png 1\nxend\n");
-        bad(b"lychgate-batch 1\nconfig 99\nshort\nend\n");
-        bad(b"lychgate-batch 1\nend\nmore");
-        bad(b"lychgate-batch 1\ntheme x\nfile theme.toml 99999999999\n");
-        bad(b"lychgate-batch 1\nconfig 70000\n");
+        let bad = |bytes: &[u8]| Batch::decode(bytes).unwrap_err();
+        bad(b"lychgate-batch 1\nend\n");
+        bad(&bytes[..bytes.len() - 1]);
+        bad(&[&bytes[..], b"more"].concat());
+        let refused = |batch: Batch| bad(&batch.encode());
+        refused(change(Some(&"#".repeat(MAX_CONFIG + 1)), vec![]));
+        refused(change(None, vec![theme("../x", b"")]));
+        refused(change(
+            None,
+            (0..=MAX_THEMES).map(|i| theme(&format!("t{i}"), b"")).collect(),
+        ));
+        let holding = |names: Vec<String>| {
+            let files = names.into_iter().map(|n| (n, vec![])).collect();
+            change(None, vec![ThemeFiles { id: "x".into(), files }])
+        };
+        refused(holding(vec!["../a.png".into()]));
+        refused(holding((0..=MAX_FILES).map(|i| format!("{i}.png")).collect()));
+        let removed = Some("../x".into());
+        refused(Batch {
+            removed,
+            ..Default::default()
+        });
     }
 
     #[test]
@@ -802,7 +635,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         etc.sort();
-        assert_eq!(etc, ["config.toml", "themes"]);
+        assert_eq!(etc, [".previous", "config.toml", "themes"]);
         rollback(&paths).unwrap();
         assert_eq!(fs::read(&png).unwrap(), b"one");
         rollback(&paths).unwrap();
@@ -817,7 +650,7 @@ mod tests {
         apply(&paths, &mine, &pass).unwrap();
         let remove = |config: Option<&str>, id: &str| {
             let mut batch = change(config, vec![]);
-            batch.removed.push(id.into());
+            batch.removed = Some(id.into());
             assert_eq!(Batch::decode(&batch.encode()).unwrap(), batch);
             apply(&paths, &batch, &pass)
         };
@@ -844,7 +677,7 @@ mod tests {
         assert_eq!(fs::read_to_string(paths.config()).unwrap(), "theme = \"plain\"\n");
         let left: Vec<_> = fs::read_dir(paths.themes()).unwrap().collect();
         assert!(left.is_empty(), "{left:?}");
-        assert!(!paths.etc.join(".config.toml.new").exists());
+        assert!(!paths.etc.join(".next").exists());
 
         // A theme that names a file it doesn't hold, or a theme that isn't there.
         let mut missing = theme("mine", b"one");
@@ -853,23 +686,57 @@ mod tests {
         assert!(apply(&paths, &missing, &pass).unwrap_err().contains("p.png"));
         let nowhere = change(Some("theme = \"nowhere\"\n"), vec![]);
         assert!(apply(&paths, &nowhere, &pass).unwrap_err().contains("no theme nowhere"));
+        // The same theme or file twice.
+        let twice = change(None, vec![theme("mine", b"one"), theme("mine", b"two")]);
+        assert!(apply(&paths, &twice, &pass).is_err());
+        let mut twice = theme("mine", b"one");
+        twice.files.push(("p.png".into(), vec![]));
+        assert!(apply(&paths, &change(None, vec![twice]), &pass).is_err());
+        assert!(!paths.themes().join("mine").exists());
         assert!(rollback(&paths).is_err());
+    }
 
-        // A change that fails halfway in is undone, and the last change's backup is kept.
+    #[test]
+    fn a_theme_added_goes_when_rolled_back() {
+        let (_tmp, paths) = scratch();
+        apply(&paths, &change(None, vec![theme("mine", b"one")]), &pass).unwrap();
+        rollback(&paths).unwrap();
+        assert!(!paths.themes().join("mine").exists());
+        rollback(&paths).unwrap();
+        assert!(paths.themes().join("mine/p.png").is_file());
+
+        // The first config.toml, too.
+        apply(&paths, &change(Some("theme = \"mine\"\n"), vec![]), &pass).unwrap();
+        rollback(&paths).unwrap();
+        assert!(!paths.config().exists());
+    }
+
+    #[test]
+    fn a_change_or_rollback_that_fails_halfway_is_undone() {
+        let (_tmp, paths) = scratch();
+        fs::write(paths.config(), "theme = \"plain\"\n").unwrap();
         let png = || fs::read(paths.themes().join("mine/p.png")).unwrap();
-        apply(
-            &paths,
-            &change(None, vec![theme("mine", b"one"), theme("b", b"one")]),
-            &pass,
-        )
-        .unwrap();
-        apply(&paths, &change(None, vec![theme("mine", b"two")]), &pass).unwrap();
-        fs::write(paths.themes().join(".b.prev"), "").unwrap(); // Setting b aside fails, after mine is in.
-        let both = change(None, vec![theme("mine", b"three"), theme("b", b"two")]);
-        let e = apply(&paths, &both, &pass).unwrap_err();
+        let config = || fs::read_to_string(paths.config()).unwrap();
+        let both = |config: Option<&str>, picture| change(config, vec![theme("mine", picture), theme("z", picture)]);
+        apply(&paths, &both(None, b"one"), &pass).unwrap();
+        apply(&paths, &both(Some("theme = \"mine\"\n"), b"two"), &pass).unwrap();
+
+        // Trading z, a link to nowhere, fails after mine is traded.
+        let (z, kept) = (paths.themes().join("z"), paths.etc.join("z"));
+        fs::rename(&z, &kept).unwrap();
+        std::os::unix::fs::symlink("nowhere", &z).unwrap();
+        let e = apply(&paths, &both(None, b"three"), &pass).unwrap_err();
         assert!(e.contains("put the change in place"), "{e}");
         assert_eq!(png(), b"two");
+        rollback(&paths).unwrap_err();
+        assert_eq!(png(), b"two");
+        assert!(config().contains("\"mine\""));
+
+        // The last change's backup is still there.
+        fs::remove_file(&z).unwrap();
+        fs::rename(&kept, &z).unwrap();
         rollback(&paths).unwrap();
         assert_eq!(png(), b"one");
+        assert!(config().contains("\"plain\""));
     }
 }

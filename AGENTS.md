@@ -6,8 +6,8 @@ Overview and install: `README.md`.
 
 - `src/lib.rs`: testable core (`login.rs` state machine, `config.rs` for `/etc/lychgate/config.toml`, `theme.rs`, `layers.rs`, `uniforms.rs`). Without `GREETD_SOCK`, it uses a dev login (`lychgate`).
 - `src/app/`: Rune UI and wgpu backdrop renderer. `app::run` gathers config, theme and sessions from the machine; `app::start` builds the screen from them.
-- `src/app/settings/`: the settings window (`lychgate settings`): `view.rs` the layout, `look.rs` its colours (tinted by the theme on show, light or dark as the desktop is), `builder.rs` themes made from a picture or GIF.
-- `src/install.rs` and `src/bin/lychgate-helper.rs`: what Apply runs as root through pkexec. It takes a batch on stdin, checks it as greetd's user with `lychgate check --config … --id …`, then swaps it in, keeping `.prev` copies for `lychgate rollback`.
+- `src/app/settings/`: the settings window (`lychgate settings`): `view.rs` the layout, `look.rs` its colours (tinted by the theme on show, light or dark as the desktop is), `builder.rs` themes made from a picture or GIF, `stills.rs` the rail's cached stills, `helper.rs` the pkexec call.
+- `src/install.rs` and `src/bin/lychgate-helper.rs`: what Apply runs as root through pkexec. It takes a batch on stdin, checks it as greetd's user with `lychgate check --config … --id …`, then swaps it in, keeping what it replaced in `/etc/lychgate/.previous` for `lychgate rollback`.
 - `data/`: the desktop entry, AppStream metainfo, icon, polkit action and KDE System Settings entry; `scripts/install.sh` installs them.
 - `web/`: the browser demo, a separate crate bundling the themes; `web/build.sh` builds it into `web/dist`. Keep unix-only code and dependencies behind `cfg(unix)` so the library still builds for `wasm32`.
 - Themes: `themes/` (bundled) and `docs/showcase/` (examples). Schema: `docs/theme.schema.json`. Shader API: `src/shaders/prelude.wgsl`.

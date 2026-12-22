@@ -11,9 +11,8 @@ use rune::{
 use super::builder::{self, Builder, STYLES};
 use super::look::{self, Look, button, chip, heading, mono, pressable, sans, strong};
 use super::{BAR, Entry, FIELD, Origin, PICTURES, PREVIEW, RAIL, SCENES, SCREEN, Staged, State};
-use crate::config::Config;
+use crate::app::view::Form;
 use crate::layers::Override;
-use crate::login::Phase as LoginPhase;
 
 /// Room around the preview on the stage.
 const PAD: f32 = 28.0;
@@ -159,73 +158,33 @@ fn preview(s: &State, look: &Look, w: f32, h: f32) -> El {
         .size(w, h)
         // Rounded as the window is: the backdrop's blit cuts the corners (`blit.wgsl`).
         .child(fill(effect(PREVIEW).key("preview-theme").radius(look::RADIUS)))
-        .child(fill(form(
-            s,
-            w / SCREEN[0] * s.draft.over_auto(s.display.0, s.display.1),
-        )))
+        .child(fill(form(s, w / SCREEN[0] * s.draft.zoom(s.auto_zoom) / s.auto_zoom)))
         .child(edge("preview-edge", look::RADIUS, look.line))
 }
 
-/// The login form, `k` times its size: the clock, the host, the panel and the footer.
+/// The login screen's form, `k` times its size, with stand-ins for its fields.
 fn form(s: &State, k: f32) -> El {
     let c = &s.colors;
-    let t = |words: &str, pt: f32, color: Color| text(words).font(mono(pt * k)).color(color);
-    let line = |label: &str, value: El| {
-        row()
-            .center_y()
-            .child(t(label, 14.0, c.muted).w(96.0 * k))
-            .child(value.grow(1.0))
+    let form = Form {
+        k,
+        ui: c,
+        phase: &s.screen.phase,
+        clock: &s.clock,
+        date: &s.date,
+        host: &s.host,
+        session: &s.session,
+        shake: &s.shake,
     };
     let caret = el().size(14.0 * 0.6 * k, 14.0 * 1.2 * k).fill(c.accent);
     let password = row()
         .key(FIELD)
         .center_y()
-        .child(t(&"•".repeat(s.chars), 14.0, c.text))
+        .child(form.text(&"•".repeat(s.chars), 14.0, c.text))
         .child(caret);
-    let session = row()
-        .gap(8.0 * k)
-        .child(t("<", 14.0, c.muted))
-        .child(t(&s.session, 14.0, c.text))
-        .child(t(">", 14.0, c.muted));
-    let panel = col()
-        .w(400.0 * k)
-        .px(20.0 * k)
-        .py(16.0 * k)
-        .gap(10.0 * k)
-        .fill(c.panel)
-        .border(1.0, c.muted)
-        .child(line("session", session))
-        .child(line("login", t(&s.user, 14.0, c.text)))
-        .child(line("password", password));
-    let welcome = matches!(s.screen.phase, LoginPhase::Welcome { .. });
-    let shown = if welcome { 0.0 } else { 1.0 };
-    let footer = row()
-        .gap(16.0 * k)
-        .px(10.0 * k)
-        .py(6.0 * k)
-        .fill(c.panel)
-        .opacity(shown)
-        .pin(Some(12.0 * k), None, None, Some(12.0 * k))
-        .child(t("F1 shutdown", 11.0, c.muted))
-        .child(t("F2 reboot", 11.0, c.muted));
-    let clock = col()
-        .center()
-        .gap(6.0 * k)
-        .child(t(&s.clock, 44.0, c.text))
-        .child(t(&s.date, 13.0, c.muted));
-    let login = col()
-        .gap(6.0 * k)
-        .live_offset(&s.shake)
-        .child(t(&s.host, 12.0, c.accent))
-        .child(panel);
-    let middle = col()
-        .center()
-        .gap(28.0 * k)
-        .opacity(shown)
-        .motion(motion::SNAPPY)
-        .child(clock)
-        .child(login);
-    el().center().child(middle).child(footer)
+    let login = form.text(&s.user, 14.0, c.text);
+    el().center()
+        .child(form.form(form.session(), login, password, None))
+        .child(form.footer())
 }
 
 /// Where the builder asks for a picture, before it has one.
@@ -538,10 +497,7 @@ fn number(v: f64) -> String {
 
 /// How big the form is drawn: from the screen, or a fixed zoom.
 fn size_row(s: &State, look: &Look) -> El {
-    let auto = format!(
-        "auto draws the form at {}× on this screen",
-        Config::default().zoom(s.display.0, s.display.1)
-    );
+    let auto = format!("auto draws the form at {}× on this screen", s.auto_zoom);
     let mut sizes = vec![None, Some(1.0), Some(1.5), Some(2.0)];
     // A configured size between the chips gets its own, while it's the one chosen.
     if !sizes.contains(&s.draft.scale) {

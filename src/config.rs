@@ -67,18 +67,17 @@ impl Config {
         self.params.get(theme).cloned().unwrap_or_default()
     }
 
-    /// The UI's zoom on a screen `height` pixels tall that the compositor scales by `scale`:
-    /// the configured one, else 1 per 1080 pixels when the compositor doesn't scale.
-    pub fn zoom(&self, height: u32, scale: f64) -> f32 {
-        match self.scale {
-            Some(k) => k.clamp(0.5, 4.0),
-            None if scale > 1.0 => 1.0,
-            None => (height as f32 / 1080.0).round().max(1.0),
+    /// The UI's zoom on a screen `height` pixels tall that the compositor scales by `scale`, unless
+    /// one is configured: 1 per 1080 pixels when the compositor doesn't scale.
+    pub fn auto_zoom(height: u32, scale: f64) -> f32 {
+        if scale > 1.0 {
+            return 1.0;
         }
+        (height as f32 / 1080.0).round().max(1.0)
     }
 
-    /// How much bigger than auto the form is drawn on this screen.
-    pub fn over_auto(&self, height: u32, scale: f64) -> f32 {
-        self.zoom(height, scale) / Config::default().zoom(height, scale)
+    /// The configured zoom, else `auto`.
+    pub fn zoom(&self, auto: f32) -> f32 {
+        self.scale.map_or(auto, |k| k.clamp(0.5, 4.0))
     }
 }
